@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AegisFlow</string>
+    <string name="accessibility_service_description">Measures anonymous interaction timing rhythm on-device for continuous authentication. Window content, typed characters, passwords, and screen text are strictly blocked.</string>
+</resources>

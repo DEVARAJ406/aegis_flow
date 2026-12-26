@@ -1,0 +1,40 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+
+# Android build artifacts & local SDK pointer
+android/.gradle/
+android/local.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+android/build/
+
+# Secrets, signing keys & environment files (never commit!)
+*.jks
+*.keystore
+*.p12
+*.pem
+key.properties
+android/key.properties
+.env
+.env.*
+
+# Explicitly keep Gradle wrapper jar, brand logo, and CI workflow tracked
+!android/gradle/wrapper/gradle-wrapper.jar
+!assets/images/aegisflow_logo.png
+!.github/
+!.github/workflows/
+!.github/workflows/build_apk.yml
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
