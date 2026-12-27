@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/security/crypto_service.dart';
+import '../../domain/entities/peer_link_models.dart';
 import '../../domain/entities/security_models.dart';
 
 /// Encrypted local storage backed by Android Keystore / Hardware TEE via
@@ -148,6 +149,31 @@ class SecureVaultDatasource {
     } catch (_) {
       return const [];
     }
+  }
+
+  Future<void> savePairedPeers(List<PairedPeerDevice> peers) async {
+    final encoded = jsonEncode(peers.map((p) => p.toJson()).toList());
+    await _write(AppConstants.keyPairedPeers, encoded);
+  }
+
+  Future<List<PairedPeerDevice>> loadPairedPeers() async {
+    final raw = await _read(AppConstants.keyPairedPeers);
+    if (raw == null) return const [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .map((e) => PairedPeerDevice.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<String> getOrCreateLocalDeviceId(String fallbackId) async {
+    final existing = await _read(AppConstants.keyLocalDeviceId);
+    if (existing != null && existing.isNotEmpty) return existing;
+    await _write(AppConstants.keyLocalDeviceId, fallbackId);
+    return fallbackId;
   }
 
   Future<void> wipeAll() async {

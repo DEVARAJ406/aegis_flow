@@ -3,10 +3,10 @@
   Strict Privacy Configuration:
   canRetrieveWindowContent="false" ensures Android NEVER exposes UI text,
   passwords, messages, or screen trees to AegisFlow. Only opaque timing events
-  are observed at the OS event boundary.
+  and foreground package transitions (for Emergency Freeze Guard) are observed.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeViewClicked|typeViewScrolled|typeViewTextSelectionChanged"
+    android:accessibilityEventTypes="typeViewClicked|typeViewScrolled|typeViewTextSelectionChanged|typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault"
     android:canRetrieveWindowContent="false"

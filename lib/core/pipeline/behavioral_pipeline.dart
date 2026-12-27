@@ -127,6 +127,9 @@ class BehavioralPipeline {
     required bool guestModeActive,
     required bool isCharging,
     required bool isDeviceIdle,
+    double? freezeThreshold,
+    Duration? gracePeriod,
+    bool bypassGraceOnSnatch = true,
   }) async {
     // Stage 3: Preprocess window snapshot
     final window = _preprocessor.snapshotWindow();
@@ -153,6 +156,9 @@ class BehavioralPipeline {
       snatchSpikeDetected: snatchSpike,
       motionLockEnabled: motionLockEnabled,
       guestModeActive: guestModeActive,
+      freezeThresholdOverride: freezeThreshold,
+      gracePeriodOverride: gracePeriod,
+      bypassGraceOnSnatch: bypassGraceOnSnatch,
     );
 
     // Stage 8: Zero-Drift Adaptation (confidence-gated + bounded FIFO buffer)
@@ -192,6 +198,9 @@ class BehavioralPipeline {
       estimatedBatteryPercentPerDay: batteryEstimate,
       activeAction: trustResult.recommendedAction,
       snatchSpikeDetected: snatchSpike,
+      graceTimerActive: trustResult.graceTimerActive,
+      graceRemainingSeconds: trustResult.graceRemainingSeconds,
+      freezeThreshold: trustResult.freezeThreshold,
     );
   }
 

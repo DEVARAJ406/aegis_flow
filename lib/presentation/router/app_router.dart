@@ -12,6 +12,7 @@ import '../screens/main_shell.dart';
 import '../screens/owner_pin_screen.dart';
 import '../screens/register_screen.dart';
 import '../screens/settings_screen.dart';
+import '../screens/trusted_device_screen.dart';
 import '../screens/verification_hub_screen.dart';
 import '../screens/welcome_screen.dart';
 
@@ -86,6 +87,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/settings',
             builder: (_, __) => const SettingsScreen(),
+          ),
+          GoRoute(
+            path: '/trusted-devices',
+            builder: (_, __) => const TrustedDeviceScreen(),
           ),
         ],
       ),

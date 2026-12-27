@@ -8,7 +8,7 @@ import '../providers/aegis_providers.dart';
 import '../widgets/security_widgets.dart';
 import '../widgets/trust_gauge_widget.dart';
 
-/// Step 7 — Active Security Dashboard.
+/// Step 7 — Active Security Dashboard (upgraded Play Store-ready cybersecurity UI).
 class ActiveDashboardScreen extends ConsumerWidget {
   const ActiveDashboardScreen({super.key});
 
@@ -101,10 +101,114 @@ class ActiveDashboardScreen extends ConsumerWidget {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 92),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Gradient Status Header with Animated Pulsing Shield
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      AppColors.deepNavy,
+                      trustColor.withValues(alpha: 0.85),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: trustColor.withValues(alpha: 0.2),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    PulsingShieldBadge(
+                      active: state.realTimeMonitoring,
+                      color: Colors.white,
+                      icon: state.realTimeMonitoring
+                          ? Icons.shield_rounded
+                          : Icons.shield_outlined,
+                      size: 48,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            state.realTimeMonitoring
+                                ? 'Continuous Guard Active'
+                                : 'Monitoring Paused',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Grace: ${AegisController.formatGraceDuration(state.gracePeriodSeconds)} • Freeze < ${state.freezeThreshold.round()} • ${state.pairedPeers.length} Peer(s)',
+                            style: const TextStyle(
+                              color: Color(0xFFE2E8F0),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Trusted Nearby Devices',
+                      onPressed: () => context.push('/trusted-devices'),
+                      icon: const Icon(
+                        Icons.phonelink_lock_rounded,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Live Grace-Period Countdown Banner
+              if (snapshot.graceTimerActive &&
+                  state.securityMode == SecurityMode.active) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningAmber.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AppColors.warningAmber.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.timer_rounded,
+                          color: AppColors.warningAmber),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Anomaly detected — freezing device in ${snapshot.graceRemainingSeconds}s unless trust recovers.',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
               // Guest Session Banner (if active)
               if (state.guestSession.isActive) ...[
                 Container(
@@ -146,7 +250,11 @@ class ActiveDashboardScreen extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
                   child: Column(
                     children: [
-                      TrustGaugeWidget(score: snapshot.trustScore, size: 224),
+                      TrustGaugeWidget(
+                        score: snapshot.trustScore,
+                        freezeThreshold: state.freezeThreshold,
+                        size: 224,
+                      ),
                       const SizedBox(height: 8),
                       Text(
                         snapshot.activeAction,
@@ -194,7 +302,7 @@ class ActiveDashboardScreen extends ConsumerWidget {
               const GlobalSecurityModeCard(),
               const SizedBox(height: 14),
 
-              // 7-Day Stability Area Chart
+              // 7-Day Stability Area Chart with Custom Freeze Threshold Line
               Card(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
@@ -212,24 +320,33 @@ class ActiveDashboardScreen extends ConsumerWidget {
                           ),
                           const Spacer(),
                           Text(
-                            'Live EWMA Curve',
-                            style: TextStyle(
+                            'Freeze Line: ${state.freezeThreshold.round()}',
+                            style: const TextStyle(
                               fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: isDark
-                                  ? AppColors.darkTextMuted
-                                  : AppColors.lightTextMuted,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.criticalRed,
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 16),
                       SizedBox(
-                        height: 160,
+                        height: 168,
                         child: LineChart(
                           LineChartData(
                             minY: 0,
                             maxY: 100,
+                            extraLinesData: ExtraLinesData(
+                              horizontalLines: [
+                                HorizontalLine(
+                                  y: state.freezeThreshold,
+                                  color: AppColors.criticalRed
+                                      .withValues(alpha: 0.7),
+                                  strokeWidth: 1.5,
+                                  dashArray: [6, 4],
+                                ),
+                              ],
+                            ),
                             gridData: FlGridData(
                               show: true,
                               horizontalInterval: 25,
@@ -263,8 +380,9 @@ class ActiveDashboardScreen extends ConsumerWidget {
                               bottomTitles: AxisTitles(
                                 sideTitles: SideTitles(
                                   showTitles: true,
-                                  interval:
-                                      (state.trustHistory.length / 4).ceilToDouble().clamp(1, 5),
+                                  interval: (state.trustHistory.length / 4)
+                                      .ceilToDouble()
+                                      .clamp(1, 5),
                                   getTitlesWidget: (val, _) {
                                     final idx = val.toInt();
                                     if (idx < 0 ||
@@ -295,7 +413,7 @@ class ActiveDashboardScreen extends ConsumerWidget {
                                     begin: Alignment.topCenter,
                                     end: Alignment.bottomCenter,
                                     colors: [
-                                      trustColor.withValues(alpha: 0.28),
+                                      trustColor.withValues(alpha: 0.3),
                                       trustColor.withValues(alpha: 0.02),
                                     ],
                                   ),
@@ -352,7 +470,6 @@ class ActiveDashboardScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 14),
 
-              // Quick Shortcut to Learning Phase & Verification
               Row(
                 children: [
                   Expanded(

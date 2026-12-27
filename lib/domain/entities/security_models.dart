@@ -96,6 +96,9 @@ class PipelineSnapshot {
     required this.estimatedBatteryPercentPerDay,
     required this.activeAction,
     required this.snatchSpikeDetected,
+    this.graceTimerActive = false,
+    this.graceRemainingSeconds = 0,
+    this.freezeThreshold = 40.0,
   });
 
   final DateTime timestamp;
@@ -115,6 +118,9 @@ class PipelineSnapshot {
   final double estimatedBatteryPercentPerDay;
   final String activeAction;
   final bool snatchSpikeDetected;
+  final bool graceTimerActive;
+  final int graceRemainingSeconds;
+  final double freezeThreshold;
 }
 
 /// Guest mode session state when phone is safely lent out (Step 9).

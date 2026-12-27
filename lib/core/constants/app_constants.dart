@@ -8,7 +8,7 @@ class AppConstants {
   static const String appName = 'AegisFlow';
   static const String appTagline = 'Protect Your Device Behaviorally';
   static const String privacyBadge = '100% On-Device';
-  static const String versionLabel = 'v1.0.0 • Zero-Drift Engine';
+  static const String versionLabel = 'v1.1.0 • Zero-Drift + Peer Link';
 
   // Feature vector contract shared with TFLite flatbuffer.
   static const int featureVectorSize = 32;
@@ -26,7 +26,14 @@ class AppConstants {
   // Trust Score Engine thresholds (T_t in [0, 100]).
   static const double highTrustThreshold = 70.0;
   static const double criticalRiskThreshold = 40.0;
+  static const double minFreezeThreshold = 20.0;
+  static const double maxFreezeThreshold = 70.0;
+  static const double defaultFreezeThreshold = 40.0;
   static const double adaptationTrustThreshold = 85.0; // tau_adapt = 0.85
+
+  // Custom monitoring / grace-period presets (seconds).
+  static const List<int> gracePeriodPresetsSeconds = [30, 60, 300, 600];
+  static const int defaultGracePeriodSeconds = 30;
 
   // EWMA smoothing parameters.
   static const double ewmaAlphaNormal = 0.24;
@@ -37,10 +44,37 @@ class AppConstants {
   // Inference latency target.
   static const double targetMaxLatencyMs = 20.0;
 
+  // Offline Peer Link security parameters.
+  static const int peerPacketMaxSkewSeconds = 120;
+  static const String peerServiceUuid = '7f94c1a0-5b82-4e11-9d2c-ae615f10b001';
+
   // Platform channel names (Kotlin Android bridge).
   static const String methodChannelName = 'com.aegisflow.security/bridge';
   static const String sensorEventChannelName = 'com.aegisflow.security/sensors';
   static const String touchEventChannelName = 'com.aegisflow.security/touch';
+  static const String peerEventChannelName = 'com.aegisflow.security/peer';
+
+  // Default emergency-allowed Android packages when device is frozen.
+  static const List<String> defaultEmergencyAllowedApps = [
+    'com.aegisflow.security',
+    'com.android.dialer',
+    'com.google.android.dialer',
+    'com.samsung.android.dialer',
+    'com.android.contacts',
+    'com.google.android.contacts',
+    'com.android.mms',
+    'com.google.android.apps.messaging',
+    'com.android.settings',
+    'com.android.emergency',
+  ];
+
+  // SharedPreferences keys (non-secret UX config).
+  static const String prefGracePeriodSeconds = 'af_grace_period_sec';
+  static const String prefFreezeThreshold = 'af_freeze_threshold';
+  static const String prefEmergencyAllowedApps = 'af_emergency_allowed_apps';
+  static const String prefPeerControlEnabled = 'af_peer_control_enabled';
+  static const String prefPeerDemoMode = 'af_peer_demo_mode';
+  static const String prefDarkMode = 'af_dark_mode';
 
   // Secure storage keys (Android Keystore / Hardware TEE backed).
   static const String keyOwnerPinHash = 'af_owner_pin_hash';
@@ -54,4 +88,6 @@ class AppConstants {
   static const String keyReplayBuffer = 'af_replay_buffer_enc';
   static const String keyUserProfile = 'af_user_profile_enc';
   static const String keyTrustedContacts = 'af_trusted_contacts_enc';
+  static const String keyPairedPeers = 'af_paired_peers_enc';
+  static const String keyLocalDeviceId = 'af_local_device_id';
 }

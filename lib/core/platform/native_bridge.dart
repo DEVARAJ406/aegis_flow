@@ -5,8 +5,10 @@ import '../constants/app_constants.dart';
 
 /// Platform-channel bridge connecting Flutter to AegisFlow's Kotlin layer:
 /// - `SensorManager` (accelerometer, gyroscope, orientation @ 25-50 Hz)
-/// - `AccessibilityService` event-boundary numerical timing stripping
-/// - `UsageStatsManager` permission status
+/// - `AccessibilityService` event-boundary numerical timing stripping +
+///   All-App Emergency Freeze Guard (with `canRetrieveWindowContent="false"`)
+/// - `UsageStatsManager`, `SYSTEM_ALERT_WINDOW` overlay permission checks
+/// - Offline BLE / Wi-Fi Direct radio state & local peer transport
 /// - Foreground monitoring service lifecycle
 /// - `FLAG_SECURE` screen-capture lock & Keystore/anti-tamper probes
 ///
@@ -20,6 +22,8 @@ class NativeBridge {
       EventChannel(AppConstants.sensorEventChannelName);
   static const EventChannel _touchStream =
       EventChannel(AppConstants.touchEventChannelName);
+  static const EventChannel _peerStream =
+      EventChannel(AppConstants.peerEventChannelName);
 
   bool _flagSecureEnabled = false;
   bool get isFlagSecureEnabled => _flagSecureEnabled;
@@ -32,6 +36,30 @@ class NativeBridge {
         {'enabled': enabled},
       );
       return result ?? enabled;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Synchronizes the Emergency Freeze all-app guard with Kotlin's
+  /// `AegisFlowAccessibilityService` (keeps zero UI content access).
+  Future<bool> syncFreezeGuardState({
+    required bool isFrozen,
+    required bool isActiveMode,
+    required List<String> allowedPackages,
+  }) async {
+    try {
+      final result = await _method.invokeMethod<bool>(
+        'syncFreezeGuardState',
+        {
+          'isFrozen': isFrozen,
+          'isActiveMode': isActiveMode,
+          'allowedPackages': allowedPackages,
+        },
+      );
+      return result ?? false;
     } on MissingPluginException {
       return false;
     } on PlatformException {
@@ -105,10 +133,11 @@ class NativeBridge {
       return result ?? const <String, bool>{};
     } on MissingPluginException {
       return const <String, bool>{
-        'usageAccess': true,
+        'usageAccess': false,
         'sensors': true,
         'notifications': true,
-        'accessibilityTiming': false,
+        'overlay': false,
+        'accessibility': false,
       };
     } on PlatformException {
       return const <String, bool>{};
@@ -122,6 +151,88 @@ class NativeBridge {
       // No-op outside Android runtime.
     } on PlatformException {
       // No-op if intent unavailable.
+    }
+  }
+
+  Future<Map<String, bool>> getRadioStatus() async {
+    try {
+      final result = await _method.invokeMapMethod<String, bool>(
+        'getRadioStatus',
+      );
+      return result ?? const <String, bool>{};
+    } on MissingPluginException {
+      return const <String, bool>{
+        'bluetoothSupported': true,
+        'bluetoothEnabled': true,
+        'bluetoothPermissions': true,
+        'wifiEnabled': true,
+      };
+    } on PlatformException {
+      return const <String, bool>{};
+    }
+  }
+
+  Future<bool> startPeerAdvertising({
+    required String deviceId,
+    required String deviceName,
+  }) async {
+    try {
+      final result = await _method.invokeMethod<bool>(
+        'startPeerAdvertising',
+        {'deviceId': deviceId, 'deviceName': deviceName},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> stopPeerAdvertising() async {
+    try {
+      final result = await _method.invokeMethod<bool>('stopPeerAdvertising');
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> startPeerDiscovery() async {
+    try {
+      final result = await _method.invokeMethod<bool>('startPeerDiscovery');
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> stopPeerDiscovery() async {
+    try {
+      final result = await _method.invokeMethod<bool>('stopPeerDiscovery');
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> broadcastPeerPacket(String jsonPacket) async {
+    try {
+      final result = await _method.invokeMethod<bool>(
+        'broadcastPeerPacket',
+        {'packet': jsonPacket},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
     }
   }
 
@@ -139,6 +250,17 @@ class NativeBridge {
   Stream<Map<String, dynamic>> numericalTouchEvents() {
     try {
       return _touchStream
+          .receiveBroadcastStream()
+          .map((event) => Map<String, dynamic>.from(event as Map))
+          .handleError((_) {});
+    } catch (_) {
+      return const Stream<Map<String, dynamic>>.empty();
+    }
+  }
+
+  Stream<Map<String, dynamic>> peerEvents() {
+    try {
+      return _peerStream
           .receiveBroadcastStream()
           .map((event) => Map<String, dynamic>.from(event as Map))
           .handleError((_) {});

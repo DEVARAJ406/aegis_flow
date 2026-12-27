@@ -4,6 +4,88 @@ import '../../core/theme/app_colors.dart';
 import '../../domain/entities/behavioral_samples.dart';
 import '../providers/aegis_providers.dart';
 
+/// Animated pulsing shield indicator shown while real-time guard is active.
+class PulsingShieldBadge extends StatefulWidget {
+  const PulsingShieldBadge({
+    super.key,
+    required this.active,
+    required this.color,
+    this.icon = Icons.shield_rounded,
+    this.size = 44,
+  });
+
+  final bool active;
+  final Color color;
+  final IconData icon;
+  final double size;
+
+  @override
+  State<PulsingShieldBadge> createState() => _PulsingShieldBadgeState();
+}
+
+class _PulsingShieldBadgeState extends State<PulsingShieldBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+    if (widget.active) _controller.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant PulsingShieldBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    } else if (!widget.active && _controller.isAnimating) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (_, child) {
+        final t = widget.active ? _controller.value : 0.0;
+        return Container(
+          width: widget.size,
+          height: widget.size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: widget.color.withValues(alpha: 0.14 + t * 0.14),
+            boxShadow: [
+              if (widget.active)
+                BoxShadow(
+                  color: widget.color.withValues(alpha: 0.18 + t * 0.25),
+                  blurRadius: 10 + t * 14,
+                  spreadRadius: t * 3,
+                ),
+            ],
+          ),
+          child: child,
+        );
+      },
+      child: Icon(
+        widget.icon,
+        color: widget.color,
+        size: widget.size * 0.54,
+      ),
+    );
+  }
+}
+
 /// Compact pill badge used across onboarding, dashboard & privacy views.
 class PrivacyBadge extends StatelessWidget {
   const PrivacyBadge({

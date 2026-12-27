@@ -23,7 +23,7 @@ void main() {
     });
   });
 
-  group('TrustScoreEngine EWMA & hysteresis tests', () {
+  group('TrustScoreEngine EWMA, hysteresis, grace timer & threshold tests', () {
     test('Maintains high trust for normal owner authenticity scores', () {
       final engine = TrustScoreEngine(initialScore: 92.0);
       final res = engine.update(
@@ -51,6 +51,87 @@ void main() {
       expect(res.tier, TrustTier.critical);
       expect(res.shouldTriggerEmergencyLock, isTrue);
       expect(res.samplingHz, AppConstants.elevatedSamplingHz);
+    });
+
+    test('Custom Freeze Trigger Score slider (20..70) controls lock boundary',
+        () {
+      final engine = TrustScoreEngine(
+        initialScore: 60.0,
+        freezeThreshold: 58.0,
+        gracePeriod: Duration.zero,
+      );
+      // Drop below custom threshold 58 -> immediate critical lock
+      final res1 = engine.update(
+        rawAuthenticityScore: 0.45,
+        mode: SecurityMode.active,
+        snatchSpikeDetected: false,
+        motionLockEnabled: false,
+        guestModeActive: false,
+      );
+      expect(res1.trustScore, lessThan(58.0));
+      // Second consecutive tick confirms hysteresis transition
+      final res2 = engine.update(
+        rawAuthenticityScore: 0.45,
+        mode: SecurityMode.active,
+        snatchSpikeDetected: false,
+        motionLockEnabled: false,
+        guestModeActive: false,
+      );
+      expect(res2.tier, TrustTier.critical);
+      expect(res2.shouldTriggerEmergencyLock, isTrue);
+      expect(TrustScoreEngine.tierLabelForScore(52, 58), 'Freeze Triggered');
+      expect(TrustScoreEngine.tierLabelForScore(62, 58), 'Elevated Risk');
+      expect(TrustScoreEngine.tierLabelForScore(82, 58), 'High Trust');
+    });
+
+    test('Custom grace timer (30s / 1m / 5m / 10m) delays freeze until expiry',
+        () {
+      for (final sec in const [30, 60, 300, 600]) {
+        final t0 = DateTime(2026, 12, 27, 12, 0, 0);
+        final engine = TrustScoreEngine(
+          initialScore: 35.0,
+          freezeThreshold: 45.0,
+          gracePeriod: Duration(seconds: sec),
+        );
+
+        // First breach starts countdown — must NOT lock yet
+        final duringStart = engine.update(
+          rawAuthenticityScore: 0.25,
+          mode: SecurityMode.active,
+          snatchSpikeDetected: false,
+          motionLockEnabled: false,
+          guestModeActive: false,
+          now: t0,
+        );
+        expect(duringStart.graceTimerActive, isTrue);
+        expect(duringStart.graceRemainingSeconds, sec);
+        expect(duringStart.shouldTriggerEmergencyLock, isFalse);
+
+        // Halfway through grace window — still elevated countdown
+        final halfway = engine.update(
+          rawAuthenticityScore: 0.25,
+          mode: SecurityMode.active,
+          snatchSpikeDetected: false,
+          motionLockEnabled: false,
+          guestModeActive: false,
+          now: t0.add(Duration(seconds: sec ~/ 2)),
+        );
+        expect(halfway.graceTimerActive, isTrue);
+        expect(halfway.shouldTriggerEmergencyLock, isFalse);
+
+        // After full grace period elapses — triggers Emergency Freeze Lock
+        final expired = engine.update(
+          rawAuthenticityScore: 0.25,
+          mode: SecurityMode.active,
+          snatchSpikeDetected: false,
+          motionLockEnabled: false,
+          guestModeActive: false,
+          now: t0.add(Duration(seconds: sec + 1)),
+        );
+        expect(expired.graceTimerActive, isFalse);
+        expect(expired.tier, TrustTier.critical);
+        expect(expired.shouldTriggerEmergencyLock, isTrue);
+      }
     });
 
     test('Learning mode never triggers auto-lock even on low score', () {
