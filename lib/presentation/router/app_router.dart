@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/aegis_providers.dart';
 import '../screens/active_dashboard_screen.dart';
+import '../screens/ble_remote_screen.dart';
 import '../screens/diagnostics_screen.dart';
+import '../screens/emergency_allowed_apps_screen.dart';
 import '../screens/emergency_lock_screen.dart';
 import '../screens/guest_pin_screen.dart';
 import '../screens/learning_dashboard_screen.dart';
@@ -30,8 +32,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final isLocked = ref.read(aegisProvider).emergencyLocked;
       final path = state.uri.path;
-      // Allow emergency lock -> dual-verification hub flow.
-      if (isLocked && path != '/emergency-lock' && path != '/verify') {
+      // Allow emergency lock -> verify identity or open Emergency Apps.
+      if (isLocked &&
+          path != '/emergency-lock' &&
+          path != '/verify' &&
+          path != '/emergency-apps') {
         return '/emergency-lock';
       }
       return null;
@@ -66,6 +71,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/emergency-lock',
         builder: (_, __) => const EmergencyLockScreen(),
+      ),
+      GoRoute(
+        path: '/emergency-apps',
+        builder: (_, __) => const EmergencyAllowedAppsScreen(),
+      ),
+      GoRoute(
+        path: '/ble-remote',
+        builder: (_, __) => const BleRemoteScreen(),
       ),
       ShellRoute(
         builder: (_, __, child) => MainShell(child: child),

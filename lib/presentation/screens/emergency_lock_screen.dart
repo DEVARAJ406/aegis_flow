@@ -209,7 +209,7 @@ class _EmergencyLockScreenState extends ConsumerState<EmergencyLockScreen> {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: const Text(
-                            'Unlock requires: 1. Owner PIN  →  2. Biometric',
+                            'Unlock with your Owner PIN or Fingerprint / Face ID',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -227,7 +227,7 @@ class _EmergencyLockScreenState extends ConsumerState<EmergencyLockScreen> {
                           icon: const Icon(Icons.lock_open_rounded),
                           label: const Text('Verify Identity Now'),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.white,
@@ -238,9 +238,18 @@ class _EmergencyLockScreenState extends ConsumerState<EmergencyLockScreen> {
                           icon: const Icon(Icons.call_rounded),
                           label: const Text('Call Trusted Contact'),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 6),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFFE2E8F0),
+                          ),
+                          onPressed: () => context.push('/emergency-apps'),
+                          icon: const Icon(Icons.apps_rounded, size: 18),
+                          label: const Text('Emergency Apps'),
+                        ),
+                        const SizedBox(height: 4),
                         const Text(
-                          'FLAG_SECURE enabled • Screenshots blocked',
+                          'Screenshots blocked for safety',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,

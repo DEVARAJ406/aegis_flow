@@ -176,6 +176,26 @@ class SecureVaultDatasource {
     return fallbackId;
   }
 
+  Future<void> saveFreezeTimingSettings({
+    required int delaySeconds,
+    required double threshold,
+  }) async {
+    await _write(AppConstants.keyFreezeTimingSeconds, delaySeconds.toString());
+    await _write(AppConstants.keyFreezeThresholdEnc, threshold.toString());
+  }
+
+  Future<Map<String, num>?> loadFreezeTimingSettings() async {
+    final rawDelay = await _read(AppConstants.keyFreezeTimingSeconds);
+    final rawThresh = await _read(AppConstants.keyFreezeThresholdEnc);
+    if (rawDelay == null && rawThresh == null) return null;
+    return {
+      if (rawDelay != null && int.tryParse(rawDelay) != null)
+        'delaySeconds': int.parse(rawDelay),
+      if (rawThresh != null && double.tryParse(rawThresh) != null)
+        'threshold': double.parse(rawThresh),
+    };
+  }
+
   Future<void> wipeAll() async {
     _memoryFallback.clear();
     try {

@@ -31,8 +31,8 @@ class AppConstants {
   static const double defaultFreezeThreshold = 40.0;
   static const double adaptationTrustThreshold = 85.0; // tau_adapt = 0.85
 
-  // Custom monitoring / grace-period presets (seconds).
-  static const List<int> gracePeriodPresetsSeconds = [30, 60, 300, 600];
+  // Custom freeze timing presets (seconds): 5s, 10s, 30s, 1m, 5m, 10m.
+  static const List<int> gracePeriodPresetsSeconds = [5, 10, 30, 60, 300, 600];
   static const int defaultGracePeriodSeconds = 30;
 
   // EWMA smoothing parameters.
@@ -44,15 +44,21 @@ class AppConstants {
   // Inference latency target.
   static const double targetMaxLatencyMs = 20.0;
 
-  // Offline Peer Link security parameters.
+  // Offline Bluetooth (BLE) Remote Freeze GATT UUIDs.
   static const int peerPacketMaxSkewSeconds = 120;
   static const String peerServiceUuid = '7f94c1a0-5b82-4e11-9d2c-ae615f10b001';
+  static const String bleFreezeServiceUuid =
+      '7f94c1a0-5b82-4e11-9d2c-ae615f10b001';
+  static const String bleFreezeCharacteristicUuid =
+      '7f94c1a0-5b82-4e11-9d2c-ae615f10b002';
 
   // Platform channel names (Kotlin Android bridge).
   static const String methodChannelName = 'com.aegisflow.security/bridge';
   static const String sensorEventChannelName = 'com.aegisflow.security/sensors';
   static const String touchEventChannelName = 'com.aegisflow.security/touch';
   static const String peerEventChannelName = 'com.aegisflow.security/peer';
+  static const String bleMethodChannelName = 'com.aegisflow.security/ble';
+  static const String bleEventChannelName = 'com.aegisflow.security/ble_events';
 
   // Default emergency-allowed Android packages when device is frozen.
   static const List<String> defaultEmergencyAllowedApps = [
@@ -72,6 +78,7 @@ class AppConstants {
   static const String prefGracePeriodSeconds = 'af_grace_period_sec';
   static const String prefFreezeThreshold = 'af_freeze_threshold';
   static const String prefEmergencyAllowedApps = 'af_emergency_allowed_apps';
+  static const String prefCustomAllowedPackages = 'af_custom_allowed_pkgs';
   static const String prefPeerControlEnabled = 'af_peer_control_enabled';
   static const String prefPeerDemoMode = 'af_peer_demo_mode';
   static const String prefDarkMode = 'af_dark_mode';
@@ -90,4 +97,6 @@ class AppConstants {
   static const String keyTrustedContacts = 'af_trusted_contacts_enc';
   static const String keyPairedPeers = 'af_paired_peers_enc';
   static const String keyLocalDeviceId = 'af_local_device_id';
+  static const String keyFreezeTimingSeconds = 'af_freeze_timing_sec_enc';
+  static const String keyFreezeThresholdEnc = 'af_freeze_threshold_enc';
 }

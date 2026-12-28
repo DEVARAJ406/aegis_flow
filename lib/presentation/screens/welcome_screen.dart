@@ -80,7 +80,7 @@ class WelcomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Zero-Drift Continuous Authentication protects your unlocked device silently using typing rhythm, touch kinematics, and grip posture — with zero cloud calls and zero text logging.',
+                'AegisFlow keeps your unlocked phone safe by learning how you naturally type, swipe, and hold it — with no internet and no saved messages.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 14,
@@ -97,11 +97,11 @@ class WelcomeScreen extends StatelessWidget {
                 runSpacing: 8,
                 alignment: WrapAlignment.center,
                 children: [
-                  _MiniPillar(icon: Icons.wifi_off_rounded, text: '100% Offline'),
+                  _MiniPillar(icon: Icons.wifi_off_rounded, text: 'No Internet'),
                   _MiniPillar(
-                      icon: Icons.visibility_off_rounded, text: 'Content-Blind'),
+                      icon: Icons.visibility_off_rounded, text: 'Private'),
                   _MiniPillar(
-                      icon: Icons.auto_awesome_rounded, text: 'Zero-Drift AI'),
+                      icon: Icons.auto_awesome_rounded, text: 'Smart Lock'),
                 ],
               ),
               const Spacer(flex: 2),

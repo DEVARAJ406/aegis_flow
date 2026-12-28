@@ -202,8 +202,8 @@ class EmergencyAppPreset {
   static const List<EmergencyAppPreset> defaults = [
     EmergencyAppPreset(
       id: 'dialer',
-      label: 'Phone Dialer',
-      subtitle: 'Emergency & trusted contact calls',
+      label: 'Phone',
+      subtitle: 'Make emergency calls anytime',
       packages: [
         'com.android.dialer',
         'com.google.android.dialer',
@@ -213,8 +213,8 @@ class EmergencyAppPreset {
     ),
     EmergencyAppPreset(
       id: 'contacts',
-      label: 'Emergency Contacts',
-      subtitle: 'Access trusted contact numbers',
+      label: 'Contacts',
+      subtitle: 'Look up trusted contact numbers',
       packages: [
         'com.android.contacts',
         'com.google.android.contacts',
@@ -222,17 +222,25 @@ class EmergencyAppPreset {
     ),
     EmergencyAppPreset(
       id: 'sms',
-      label: 'Messages (SMS)',
-      subtitle: 'Send emergency text alerts',
+      label: 'Messages',
+      subtitle: 'Send emergency text messages',
       packages: [
         'com.android.mms',
         'com.google.android.apps.messaging',
       ],
     ),
     EmergencyAppPreset(
+      id: 'maps',
+      label: 'Maps',
+      subtitle: 'Find help or directions fast',
+      packages: [
+        'com.google.android.apps.maps',
+      ],
+    ),
+    EmergencyAppPreset(
       id: 'settings',
-      label: 'System Settings',
-      subtitle: 'Manage radios & accessibility',
+      label: 'Settings',
+      subtitle: 'Turn Bluetooth or Wi-Fi on/off',
       packages: [
         'com.android.settings',
       ],

@@ -4,16 +4,15 @@
     <!--
       PRIVACY-BY-DESIGN:
       AegisFlow intentionally declares ZERO INTERNET / NETWORK permissions.
-      All behavioral processing, TFLite inference, encrypted storage, and
-      trusted-device pairing operate 100% locally with zero cloud calls.
+      All checks, encrypted storage, and Bluetooth remote freeze run 100% offline.
     -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
-    <!-- Hardware biometrics for Owner Step-Up verification -->
+    <!-- Hardware biometrics for Owner verification -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
-    <!-- Low-latency inertial sampling (25-50 Hz) & passive foreground monitor -->
+    <!-- Passive low-power motion monitoring & notifications -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -26,15 +25,15 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- Offline Peer Link (BLE / Wi-Fi Direct, strictly local & never for location) -->
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission
-        android:name="android.permission.BLUETOOTH_SCAN"
-        android:usesPermissionFlags="neverForLocation"
-        tools:targetApi="s" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <!-- Offline Bluetooth (BLE) Remote Freeze permissions -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- Local Wi-Fi state checks -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission
@@ -51,6 +50,14 @@
     <uses-feature
         android:name="android.hardware.bluetooth_le"
         android:required="false" />
+
+    <!-- Allows Emergency Apps screen to list launchable Android apps -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:label="AegisFlow"
@@ -77,7 +84,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Passive low-power inertial sensor monitoring service -->
+        <!-- Passive low-power motion monitoring service -->
         <service
             android:name=".AegisFlowSensorService"
             android:enabled="true"

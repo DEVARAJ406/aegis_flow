@@ -18,12 +18,16 @@ class NativeBridge {
 
   static const MethodChannel _method =
       MethodChannel(AppConstants.methodChannelName);
+  static const MethodChannel _bleMethod =
+      MethodChannel(AppConstants.bleMethodChannelName);
   static const EventChannel _sensorStream =
       EventChannel(AppConstants.sensorEventChannelName);
   static const EventChannel _touchStream =
       EventChannel(AppConstants.touchEventChannelName);
   static const EventChannel _peerStream =
       EventChannel(AppConstants.peerEventChannelName);
+  static const EventChannel _bleEventStream =
+      EventChannel(AppConstants.bleEventChannelName);
 
   bool _flagSecureEnabled = false;
   bool get isFlagSecureEnabled => _flagSecureEnabled;
@@ -250,6 +254,83 @@ class NativeBridge {
   Stream<Map<String, dynamic>> numericalTouchEvents() {
     try {
       return _touchStream
+          .receiveBroadcastStream()
+          .map((event) => Map<String, dynamic>.from(event as Map))
+          .handleError((_) {});
+    } catch (_) {
+      return const Stream<Map<String, dynamic>>.empty();
+    }
+  }
+
+  Future<List<Map<String, String>>> getInstalledApps() async {
+    try {
+      final raw = await _method.invokeListMethod<dynamic>('getInstalledApps');
+      if (raw == null) return const [];
+      return raw
+          .map((item) {
+            final map = Map<dynamic, dynamic>.from(item as Map);
+            return <String, String>{
+              'packageName': (map['packageName'] ?? '').toString(),
+              'label': (map['label'] ?? '').toString(),
+            };
+          })
+          .where((e) => (e['packageName'] ?? '').isNotEmpty)
+          .toList();
+    } on MissingPluginException {
+      return const [];
+    } on PlatformException {
+      return const [];
+    }
+  }
+
+  Future<Map<String, dynamic>> startBleGattServer() async {
+    try {
+      final result = await _bleMethod.invokeMapMethod<String, dynamic>(
+        'startGattServer',
+      );
+      return result ??
+          const <String, dynamic>{
+            'ok': false,
+            'message': 'Could not start Bluetooth server.',
+          };
+    } on MissingPluginException {
+      return const <String, dynamic>{
+        'ok': false,
+        'message': 'Bluetooth server is available on Android phones.',
+      };
+    } on PlatformException catch (e) {
+      return <String, dynamic>{
+        'ok': false,
+        'message': e.message ?? 'Bluetooth error.',
+      };
+    }
+  }
+
+  Future<bool> stopBleGattServer() async {
+    try {
+      final result = await _bleMethod.invokeMethod<bool>('stopGattServer');
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> isBleGattServerRunning() async {
+    try {
+      final result = await _bleMethod.invokeMethod<bool>('isBleServerRunning');
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Stream<Map<String, dynamic>> bleFreezeEvents() {
+    try {
+      return _bleEventStream
           .receiveBroadcastStream()
           .map((event) => Map<String, dynamic>.from(event as Map))
           .handleError((_) {});

@@ -1,5 +1,5 @@
 name: aegis_flow
-description: "AegisFlow — 100% offline, privacy-preserving, real-time Zero-Drift Continuous Authentication."
+description: "AegisFlow — 100% offline, privacy-preserving continuous authentication."
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -21,6 +21,8 @@ dependencies:
   path: ^1.9.0
   intl: ^0.19.0
   shared_preferences: ^2.3.2
+  flutter_blue_plus: ^1.34.5
+  permission_handler: ^11.3.1
 
 dev_dependencies:
   flutter_test:

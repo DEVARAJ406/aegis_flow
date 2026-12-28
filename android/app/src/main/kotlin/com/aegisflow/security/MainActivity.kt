@@ -17,22 +17,26 @@ import io.flutter.plugin.common.MethodChannel
 
 /**
  * FlutterFragmentActivity host (required by `local_auth` hardware biometrics)
- * exposing AegisFlow's native MethodChannel & EventChannels:
+ * exposing AegisFlow's native MethodChannels & EventChannels:
  * - FLAG_SECURE screen lock
  * - Foreground low-power sensor service
  * - Emergency All-App Freeze Guard synchronization
+ * - Installed launcher apps list for Emergency Apps picker
  * - Permission status & deep-link settings launcher
- * - Zero-dependency offline BLE radio helper
+ * - Native BLE GATT Server (`com.aegisflow.security/ble`) for Offline Remote Freeze
  */
 class MainActivity : FlutterFragmentActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var peerRadio: OfflinePeerRadioHelper
+    private lateinit var bleGattServer: BleGattServerManager
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         peerRadio = OfflinePeerRadioHelper(this)
+        bleGattServer = BleGattServerManager(this)
 
+        // Primary app bridge channel
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             METHOD_CHANNEL
@@ -56,6 +60,10 @@ class MainActivity : FlutterFragmentActivity() {
                     val allowed = call.argument<List<String>>("allowedPackages")
                     AppFreezeGuardState.update(frozen, activeMode, allowed)
                     result.success(true)
+                }
+
+                "getInstalledApps" -> {
+                    result.success(loadLaunchableApps())
                 }
 
                 "startMonitoringService" -> {
@@ -181,8 +189,6 @@ class MainActivity : FlutterFragmentActivity() {
 
                 "broadcastPeerPacket" -> {
                     val packet = call.argument<String>("packet") ?: ""
-                    // Re-emit locally for diagnostic inspection; live BLE GATT
-                    // payload exchange binds directly when peer radio links up.
                     PeerEventBus.emit(
                         mapOf(
                             "event" to "packet_queued",
@@ -192,6 +198,26 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(packet.isNotEmpty())
                 }
 
+                else -> result.notImplemented()
+            }
+        }
+
+        // Dedicated BLE Peripheral / GATT Server channel for Owner Phone
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            BLE_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startGattServer" -> {
+                    result.success(bleGattServer.startServer())
+                }
+                "stopGattServer" -> {
+                    bleGattServer.stopServer()
+                    result.success(true)
+                }
+                "isBleServerRunning" -> {
+                    result.success(bleGattServer.isRunning())
+                }
                 else -> result.notImplemented()
             }
         }
@@ -240,11 +266,51 @@ class MainActivity : FlutterFragmentActivity() {
                 PeerEventBus.setListener(null)
             }
         })
+
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            BLE_EVENTS_CHANNEL
+        ).setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                BleGattEventBus.setListener { payload ->
+                    mainHandler.post { events?.success(payload) }
+                }
+            }
+
+            override fun onCancel(arguments: Any?) {
+                BleGattEventBus.setListener(null)
+            }
+        })
+    }
+
+    private fun loadLaunchableApps(): List<Map<String, String>> {
+        return try {
+            val pm = packageManager
+            val intent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            val resolveInfos = pm.queryIntentActivities(intent, 0)
+            val seen = HashSet<String>()
+            val apps = ArrayList<Map<String, String>>()
+            for (info in resolveInfos) {
+                val pkg = info.activityInfo?.packageName ?: continue
+                if (pkg == packageName || !seen.add(pkg)) continue
+                val label = info.loadLabel(pm).toString()
+                apps.add(mapOf("packageName" to pkg, "label" to label))
+            }
+            apps.sortBy { it["label"]?.lowercase() ?: "" }
+            apps
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     override fun onDestroy() {
         if (::peerRadio.isInitialized) {
             peerRadio.release()
+        }
+        if (::bleGattServer.isInitialized) {
+            bleGattServer.stopServer()
         }
         super.onDestroy()
     }
@@ -278,8 +344,10 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val METHOD_CHANNEL = "com.aegisflow.security/bridge"
+        private const val BLE_CHANNEL = "com.aegisflow.security/ble"
         private const val SENSOR_CHANNEL = "com.aegisflow.security/sensors"
         private const val TOUCH_CHANNEL = "com.aegisflow.security/touch"
         private const val PEER_CHANNEL = "com.aegisflow.security/peer"
+        private const val BLE_EVENTS_CHANNEL = "com.aegisflow.security/ble_events"
     }
 }

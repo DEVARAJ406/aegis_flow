@@ -46,7 +46,7 @@ class LearningSetupScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Zero-Drift Baseline Enrollment',
+                            'Learn How You Use Your Phone',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 15,
@@ -55,7 +55,7 @@ class LearningSetupScreen extends ConsumerWidget {
                           ),
                           SizedBox(height: 4),
                           Text(
-                            'Calibrates your private on-device anchor vectors before enforcing automatic lockouts.',
+                            'Builds your personal safety pattern quietly before auto-locking begins.',
                             style: TextStyle(
                               color: Color(0xFFCBD5E1),
                               fontSize: 12,
@@ -91,7 +91,7 @@ class LearningSetupScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 24),
               const Text(
-                'Behavioral Modalities',
+                'What to Learn',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 10),

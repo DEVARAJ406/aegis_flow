@@ -29,7 +29,6 @@ class _VerificationHubScreenState extends ConsumerState<VerificationHubScreen>
   String _ownerPinEntry = '';
   String _guestPinEntry = '';
   String? _statusError;
-  bool _pinStepPassed = false;
 
   int _guestMinutes = 30;
   bool _restrictSensitiveApps = true;
@@ -49,13 +48,6 @@ class _VerificationHubScreenState extends ConsumerState<VerificationHubScreen>
   }
 
   Future<void> _unlockOwnerBiometric({required bool enforcePinFirst}) async {
-    if (enforcePinFirst && !_pinStepPassed) {
-      setState(() {
-        _ownerMethod = 'pin';
-        _statusError = 'Step 1 required: Enter Owner Secret PIN first.';
-      });
-      return;
-    }
     final ok = await ref
         .read(aegisProvider.notifier)
         .authenticateWithBiometrics(autoUnlock: false);
@@ -88,9 +80,7 @@ class _VerificationHubScreenState extends ConsumerState<VerificationHubScreen>
 
     await HapticFeedback.mediumImpact();
     if (enforceTwoStep) {
-      // Advance immediately to Step 2: Hardware Biometrics!
       setState(() {
-        _pinStepPassed = true;
         _ownerMethod = 'biometric';
         _statusError = null;
         _ownerPinEntry = '';
@@ -130,6 +120,13 @@ class _VerificationHubScreenState extends ConsumerState<VerificationHubScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('Identity Verification'),
+        actions: [
+          IconButton(
+            tooltip: 'Trusted Remote Control',
+            icon: const Icon(Icons.bluetooth_rounded),
+            onPressed: () => context.push('/ble-remote'),
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           indicatorColor: AppColors.trustBlue,
@@ -152,57 +149,81 @@ class _VerificationHubScreenState extends ConsumerState<VerificationHubScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (enforceTwoStep) ...[
-                  _TwoStepBanner(pinStepPassed: _pinStepPassed),
-                  const SizedBox(height: 16),
-                ] else ...[
-                  const Text(
-                    'Owner Verification',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Restores Trust Score to 95 and corroborates Zero-Drift adaptation.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(context).textTheme.bodySmall?.color,
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.trustBlue.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.trustBlue.withValues(alpha: 0.28),
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.lock_open_rounded,
+                            color: AppColors.trustBlue, size: 18),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Use your Owner PIN or Fingerprint / Face ID to unlock your phone.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      _MethodCard(
-                        label: 'Biometrics',
-                        icon: Icons.fingerprint_rounded,
-                        selected: _ownerMethod == 'biometric',
-                        onTap: () => setState(() {
-                          _ownerMethod = 'biometric';
-                          _statusError = null;
-                        }),
-                      ),
-                      const SizedBox(width: 10),
-                      _MethodCard(
-                        label: 'Owner PIN',
-                        icon: Icons.pin_outlined,
-                        selected: _ownerMethod == 'pin',
-                        onTap: () => setState(() {
-                          _ownerMethod = 'pin';
-                          _statusError = null;
-                        }),
-                      ),
-                      const SizedBox(width: 10),
-                      _MethodCard(
-                        label: 'Prompt',
-                        icon: Icons.verified_outlined,
-                        selected: _ownerMethod == 'prompt',
-                        onTap: () => setState(() {
-                          _ownerMethod = 'prompt';
-                          _statusError = null;
-                        }),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
                 ],
+                const Text(
+                  'Owner Verification',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Unlocks your phone and restores your Trust Score.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).textTheme.bodySmall?.color,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    _MethodCard(
+                      label: 'Fingerprint',
+                      icon: Icons.fingerprint_rounded,
+                      selected: _ownerMethod == 'biometric',
+                      onTap: () => setState(() {
+                        _ownerMethod = 'biometric';
+                        _statusError = null;
+                      }),
+                    ),
+                    const SizedBox(width: 10),
+                    _MethodCard(
+                      label: 'Owner PIN',
+                      icon: Icons.pin_outlined,
+                      selected: _ownerMethod == 'pin',
+                      onTap: () => setState(() {
+                        _ownerMethod = 'pin';
+                        _statusError = null;
+                      }),
+                    ),
+                    const SizedBox(width: 10),
+                    _MethodCard(
+                      label: 'Quick Check',
+                      icon: Icons.verified_outlined,
+                      selected: _ownerMethod == 'prompt',
+                      onTap: () => setState(() {
+                        _ownerMethod = 'prompt';
+                        _statusError = null;
+                      }),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
                 if (_statusError != null) ...[
                   Text(
                     _statusError!,
@@ -213,15 +234,12 @@ class _VerificationHubScreenState extends ConsumerState<VerificationHubScreen>
                   ),
                   const SizedBox(height: 12),
                 ],
-                if (enforceTwoStep && !_pinStepPassed ||
-                    _ownerMethod == 'pin')
+                if (_ownerMethod == 'pin')
                   Column(
                     children: [
-                      Text(
-                        enforceTwoStep
-                            ? 'Step 1 of 2: Enter Owner Secret PIN'
-                            : 'Enter Owner PIN',
-                        style: const TextStyle(
+                      const Text(
+                        'Enter Owner PIN',
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
                         ),
@@ -244,12 +262,9 @@ class _VerificationHubScreenState extends ConsumerState<VerificationHubScreen>
                       const SizedBox(height: 18),
                       ElevatedButton(
                         onPressed: _ownerPinEntry.length >= 4
-                            ? () => _verifyOwnerPin(
-                                enforceTwoStep: enforceTwoStep)
+                            ? () => _verifyOwnerPin(enforceTwoStep: false)
                             : null,
-                        child: Text(enforceTwoStep
-                            ? 'Verify PIN & Continue to Biometric'
-                            : 'Unlock Owner Session'),
+                        child: const Text('Unlock Phone'),
                       ),
                     ],
                   )
@@ -273,28 +288,24 @@ class _VerificationHubScreenState extends ConsumerState<VerificationHubScreen>
                             ),
                           ),
                           const SizedBox(height: 16),
-                          Text(
-                            enforceTwoStep
-                                ? 'Step 2 of 2: Biometric Verification'
-                                : 'Hardware Fingerprint / Face ID',
-                            style: const TextStyle(
+                          const Text(
+                            'Fingerprint / Face ID',
+                            style: TextStyle(
                                 fontSize: 16, fontWeight: FontWeight.w800),
                           ),
                           const SizedBox(height: 6),
                           const Text(
-                            'Verified locally by Android Keystore / BiometricPrompt to lift the app-wide freeze.',
+                            'Checks your fingerprint or face right on this phone.',
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 12),
                           ),
                           const SizedBox(height: 20),
                           ElevatedButton.icon(
                             onPressed: () => _unlockOwnerBiometric(
-                              enforcePinFirst: enforceTwoStep,
+                              enforcePinFirst: false,
                             ),
                             icon: const Icon(Icons.lock_open_rounded),
-                            label: Text(enforceTwoStep
-                                ? 'Verify Biometrics & Lift Freeze'
-                                : 'Authenticate with Biometrics'),
+                            label: const Text('Verify with Fingerprint / Face'),
                           ),
                         ],
                       ),
@@ -422,99 +433,6 @@ class _VerificationHubScreenState extends ConsumerState<VerificationHubScreen>
           ),
         ],
       ),
-    );
-  }
-}
-
-class _TwoStepBanner extends StatelessWidget {
-  const _TwoStepBanner({required this.pinStepPassed});
-
-  final bool pinStepPassed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.deepNavy,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          _StepDot(
-            number: '1',
-            label: 'Owner PIN',
-            done: pinStepPassed,
-            active: !pinStepPassed,
-          ),
-          Expanded(
-            child: Container(
-              height: 2,
-              margin: const EdgeInsets.symmetric(horizontal: 10),
-              color: pinStepPassed
-                  ? AppColors.safeEmerald
-                  : Colors.white.withValues(alpha: 0.25),
-            ),
-          ),
-          _StepDot(
-            number: '2',
-            label: 'Biometric',
-            done: false,
-            active: pinStepPassed,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StepDot extends StatelessWidget {
-  const _StepDot({
-    required this.number,
-    required this.label,
-    required this.done,
-    required this.active,
-  });
-
-  final String number;
-  final String label;
-  final bool done;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = done
-        ? AppColors.safeEmerald
-        : active
-            ? AppColors.trustBlue
-            : Colors.white.withValues(alpha: 0.2);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        CircleAvatar(
-          radius: 13,
-          backgroundColor: bg,
-          child: done
-              ? const Icon(Icons.check, size: 15, color: Colors.white)
-              : Text(
-                  number,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            color: done || active ? Colors.white : const Color(0xFF94A3B8),
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
     );
   }
 }

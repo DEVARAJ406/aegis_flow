@@ -41,6 +41,7 @@ class AegisState {
     required this.gracePeriodSeconds,
     required this.freezeThreshold,
     required this.emergencyAllowedPresetIds,
+    required this.customAllowedPackages,
     required this.simulationScenario,
     required this.isChargingSimulated,
     required this.isIdleSimulated,
@@ -63,6 +64,8 @@ class AegisState {
     required this.pairedPeers,
     required this.discoveredPeers,
     required this.peerLogs,
+    required this.bleServerRunning,
+    required this.bleServerMessage,
   });
 
   final bool initialized;
@@ -94,6 +97,7 @@ class AegisState {
   final int gracePeriodSeconds;
   final double freezeThreshold;
   final List<String> emergencyAllowedPresetIds;
+  final List<String> customAllowedPackages;
   final SimulationScenario simulationScenario;
   final bool isChargingSimulated;
   final bool isIdleSimulated;
@@ -122,6 +126,8 @@ class AegisState {
   final List<PairedPeerDevice> pairedPeers;
   final List<DiscoveredPeerDevice> discoveredPeers;
   final List<String> peerLogs;
+  final bool bleServerRunning;
+  final String bleServerMessage;
 
   double get learningProgress =>
       (learningDay / selectedDuration.days).clamp(0.0, 1.0);
@@ -133,6 +139,7 @@ class AegisState {
         set.addAll(preset.packages);
       }
     }
+    set.addAll(customAllowedPackages);
     return set.toList();
   }
 
@@ -160,6 +167,7 @@ class AegisState {
     int? gracePeriodSeconds,
     double? freezeThreshold,
     List<String>? emergencyAllowedPresetIds,
+    List<String>? customAllowedPackages,
     SimulationScenario? simulationScenario,
     bool? isChargingSimulated,
     bool? isIdleSimulated,
@@ -182,6 +190,8 @@ class AegisState {
     List<PairedPeerDevice>? pairedPeers,
     List<DiscoveredPeerDevice>? discoveredPeers,
     List<String>? peerLogs,
+    bool? bleServerRunning,
+    String? bleServerMessage,
   }) =>
       AegisState(
         initialized: initialized ?? this.initialized,
@@ -212,6 +222,8 @@ class AegisState {
         freezeThreshold: freezeThreshold ?? this.freezeThreshold,
         emergencyAllowedPresetIds:
             emergencyAllowedPresetIds ?? this.emergencyAllowedPresetIds,
+        customAllowedPackages:
+            customAllowedPackages ?? this.customAllowedPackages,
         simulationScenario: simulationScenario ?? this.simulationScenario,
         isChargingSimulated: isChargingSimulated ?? this.isChargingSimulated,
         isIdleSimulated: isIdleSimulated ?? this.isIdleSimulated,
@@ -236,6 +248,8 @@ class AegisState {
         pairedPeers: pairedPeers ?? this.pairedPeers,
         discoveredPeers: discoveredPeers ?? this.discoveredPeers,
         peerLogs: peerLogs ?? this.peerLogs,
+        bleServerRunning: bleServerRunning ?? this.bleServerRunning,
+        bleServerMessage: bleServerMessage ?? this.bleServerMessage,
       );
 }
 
@@ -296,6 +310,7 @@ class AegisController extends StateNotifier<AegisState> {
   StreamSubscription<Map<String, dynamic>>? _sensorSub;
   StreamSubscription<Map<String, dynamic>>? _touchSub;
   StreamSubscription<Map<String, dynamic>>? _peerSub;
+  StreamSubscription<Map<String, dynamic>>? _bleSub;
   SharedPreferences? _prefs;
 
   static AegisState _initialState() {
@@ -351,7 +366,14 @@ class AegisController extends StateNotifier<AegisState> {
       geoAnomalyAlertEnabled: false,
       gracePeriodSeconds: AppConstants.defaultGracePeriodSeconds,
       freezeThreshold: AppConstants.defaultFreezeThreshold,
-      emergencyAllowedPresetIds: const ['dialer', 'contacts', 'sms', 'settings'],
+      emergencyAllowedPresetIds: const [
+        'dialer',
+        'contacts',
+        'sms',
+        'maps',
+        'settings',
+      ],
+      customAllowedPackages: const [],
       simulationScenario: SimulationScenario.normalOwner,
       isChargingSimulated: true,
       isIdleSimulated: false,
@@ -424,8 +446,10 @@ class AegisController extends StateNotifier<AegisState> {
       pairedPeers: const [],
       discoveredPeers: const [],
       peerLogs: const [
-        '[PeerLink] Offline BLE/Wi-Fi Direct ready (0 INTERNET permissions)',
+        '[Bluetooth] Offline remote freeze ready',
       ],
+      bleServerRunning: false,
+      bleServerMessage: 'Off — turn on to let a trusted phone freeze this device',
     );
   }
 
@@ -436,13 +460,19 @@ class AegisController extends StateNotifier<AegisState> {
       _prefs = null;
     }
 
-    final savedGrace = _prefs?.getInt(AppConstants.prefGracePeriodSeconds) ??
+    final encryptedTiming = await vault.loadFreezeTimingSettings();
+    final savedGrace = (encryptedTiming?['delaySeconds'] as int?) ??
+        _prefs?.getInt(AppConstants.prefGracePeriodSeconds) ??
         AppConstants.defaultGracePeriodSeconds;
-    final savedThreshold = _prefs?.getDouble(AppConstants.prefFreezeThreshold) ??
+    final savedThreshold = (encryptedTiming?['threshold'] as double?) ??
+        _prefs?.getDouble(AppConstants.prefFreezeThreshold) ??
         AppConstants.defaultFreezeThreshold;
     final savedAllowed =
         _prefs?.getStringList(AppConstants.prefEmergencyAllowedApps) ??
-            const ['dialer', 'contacts', 'sms', 'settings'];
+            const ['dialer', 'contacts', 'sms', 'maps', 'settings'];
+    final savedCustomPkgs =
+        _prefs?.getStringList(AppConstants.prefCustomAllowedPackages) ??
+            const <String>[];
     final savedPeerEnabled =
         _prefs?.getBool(AppConstants.prefPeerControlEnabled) ?? false;
     final savedPeerDemo =
@@ -488,6 +518,7 @@ class AegisController extends StateNotifier<AegisState> {
       gracePeriodSeconds: savedGrace,
       freezeThreshold: savedThreshold,
       emergencyAllowedPresetIds: savedAllowed,
+      customAllowedPackages: savedCustomPkgs,
       peerControlEnabled: savedPeerEnabled,
       peerDemoMode: savedPeerDemo,
       darkMode: savedDarkMode,
@@ -577,6 +608,30 @@ class AegisController extends StateNotifier<AegisState> {
         }
       } else if (type == 'raw_packet' && event['packet'] is String) {
         unawaited(handleIncomingPeerPacket(event['packet'] as String));
+      }
+    });
+
+    _bleSub = bridge.bleFreezeEvents().listen((event) {
+      final type = event['event'] as String?;
+      if (type == 'freeze_command_received') {
+        final from = event['from'] as String? ?? 'Trusted Phone';
+        unawaited(triggerBleRemoteFreeze(fromDevice: from));
+      } else if (type == 'client_connected') {
+        state = state.copyWith(
+          bleServerMessage: 'Trusted phone connected — waiting for command',
+        );
+        _pushPeerLog('Trusted phone connected over Bluetooth');
+      } else if (type == 'client_disconnected') {
+        state = state.copyWith(
+          bleServerMessage: state.bleServerRunning
+              ? 'Ready for a trusted phone to connect'
+              : 'Off',
+        );
+        _pushPeerLog('Trusted phone disconnected');
+      } else if (type == 'server_error') {
+        final msg = event['message'] as String? ?? 'Bluetooth error';
+        state = state.copyWith(bleServerRunning: false, bleServerMessage: msg);
+        _pushPeerLog(msg);
       }
     });
   }
@@ -682,11 +737,15 @@ class AegisController extends StateNotifier<AegisState> {
   // --- Protection & Timing Customization ---
 
   Future<void> setGracePeriodSeconds(int seconds) async {
-    final safe = seconds.clamp(10, 3600);
+    final safe = seconds.clamp(5, 3600);
     pipeline.trustEngine.configure(gracePeriod: Duration(seconds: safe));
     state = state.copyWith(gracePeriodSeconds: safe);
     await _prefs?.setInt(AppConstants.prefGracePeriodSeconds, safe);
-    _pushLog('Grace-period timer set to ${formatGraceDuration(safe)}');
+    await vault.saveFreezeTimingSettings(
+      delaySeconds: safe,
+      threshold: state.freezeThreshold,
+    );
+    _pushLog('Freeze delay set to ${formatGraceDuration(safe)}');
   }
 
   Future<void> setFreezeThreshold(double threshold) async {
@@ -697,7 +756,11 @@ class AegisController extends StateNotifier<AegisState> {
     pipeline.trustEngine.configure(freezeThreshold: safe);
     state = state.copyWith(freezeThreshold: safe);
     await _prefs?.setDouble(AppConstants.prefFreezeThreshold, safe);
-    _pushLog('Freeze Trigger Score threshold set to ${safe.round()}');
+    await vault.saveFreezeTimingSettings(
+      delaySeconds: state.gracePeriodSeconds,
+      threshold: safe,
+    );
+    _pushLog('Low trust score limit set to ${safe.round()}');
   }
 
   static String formatGraceDuration(int seconds) {
@@ -719,6 +782,77 @@ class AegisController extends StateNotifier<AegisState> {
     await _prefs?.setStringList(AppConstants.prefEmergencyAllowedApps, list);
     await _syncNativeFreezeGuard();
     _pushLog('Emergency allowed apps updated (${list.length} presets)');
+  }
+
+  Future<void> toggleEmergencyPackage(String packageName, bool allowed) async {
+    final updated = Set<String>.from(state.customAllowedPackages);
+    if (allowed) {
+      updated.add(packageName);
+    } else {
+      updated.remove(packageName);
+    }
+    final list = updated.toList();
+    state = state.copyWith(customAllowedPackages: list);
+    await _prefs?.setStringList(AppConstants.prefCustomAllowedPackages, list);
+    await _syncNativeFreezeGuard();
+    _pushLog('Emergency apps updated');
+  }
+
+  Future<void> startOwnerBleServer() async {
+    final res = await bridge.startBleGattServer();
+    final ok = res['ok'] as bool? ?? false;
+    final msg = res['message'] as String? ??
+        (ok
+            ? 'Ready for a trusted phone to connect'
+            : 'Could not turn on Bluetooth receiver');
+    state = state.copyWith(bleServerRunning: ok, bleServerMessage: msg);
+    _pushPeerLog(msg);
+  }
+
+  Future<void> stopOwnerBleServer() async {
+    await bridge.stopBleGattServer();
+    state = state.copyWith(
+      bleServerRunning: false,
+      bleServerMessage: 'Off — turn on to let a trusted phone freeze this device',
+    );
+    _pushPeerLog('Bluetooth freeze receiver turned off');
+  }
+
+  /// Called immediately when Device 1's Kotlin GATT Server receives "FREEZE".
+  Future<void> triggerBleRemoteFreeze({
+    String fromDevice = 'Trusted Phone',
+  }) async {
+    final reason = 'Frozen remotely by $fromDevice over Bluetooth';
+    final freezeRes = pipeline.trustEngine.triggerRemoteFreeze(reason: reason);
+    await bridge.setFlagSecure(true);
+    unawaited(HapticFeedback.heavyImpact());
+    state = state.copyWith(
+      emergencyLocked: true,
+      emergencyFreezeReason: reason,
+      latestSnapshot: PipelineSnapshot(
+        timestamp: DateTime.now(),
+        rawAuthenticityScore: 0.05,
+        trustScore: freezeRes.trustScore,
+        tier: TrustTier.critical,
+        inferenceLatencyMs: state.latestSnapshot.inferenceLatencyMs,
+        usedTfliteModel: state.latestSnapshot.usedTfliteModel,
+        windowFillRatio: state.latestSnapshot.windowFillRatio,
+        samplingHz: freezeRes.samplingHz,
+        replayBufferCount: state.latestSnapshot.replayBufferCount,
+        replayBufferCapacity: state.latestSnapshot.replayBufferCapacity,
+        anchorVectorCount: state.latestSnapshot.anchorVectorCount,
+        acceptedForAdaptation: false,
+        adaptationGateReason: 'Frozen by Bluetooth remote command',
+        ramFootprintMb: state.latestSnapshot.ramFootprintMb,
+        estimatedBatteryPercentPerDay: 2.6,
+        activeAction: reason,
+        snatchSpikeDetected: false,
+        freezeThreshold: state.freezeThreshold,
+      ),
+    );
+    await _syncNativeFreezeGuard();
+    _pushPeerLog('Phone frozen remotely by $fromDevice');
+    _pushLog('Bluetooth Remote Freeze received — phone locked');
   }
 
   Future<void> refreshPermissions() async {
@@ -1308,6 +1442,7 @@ class AegisController extends StateNotifier<AegisState> {
     unawaited(_sensorSub?.cancel());
     unawaited(_touchSub?.cancel());
     unawaited(_peerSub?.cancel());
+    unawaited(_bleSub?.cancel());
     super.dispose();
   }
 }

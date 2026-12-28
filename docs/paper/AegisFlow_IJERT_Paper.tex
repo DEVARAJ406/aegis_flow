@@ -1,0 +1,353 @@
+% ============================================================================
+% AegisFlow — Expanded 8-Page IJERT (ISSN: 2278-0181) Double-Column Manuscript
+% Compile on Overleaf with pdfLaTeX (or XeLaTeX).
+% Place fig1_existing_workflow.png and fig2_aegisflow_architecture.png beside this file.
+% ============================================================================
+\documentclass[conference,10pt]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    citecolor=blue!60!black,
+    urlcolor=blue!60!black
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize International Journal of Engineering Research \& Technology (IJERT)}
+\fancyhead[R]{\footnotesize ISSN: 2278-0181}
+\fancyfoot[C]{\footnotesize \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+\title{AegisFlow: Zero-Drift Privacy-Preserving Continuous Authentication for Mobile Devices Using On-Device Behavioral Biometrics}
+
+\author{
+\IEEEauthorblockN{Devaraj T}
+\IEEEauthorblockA{Department of Computer Science and Engineering\\
+Knowledge Institute of Technology\\
+Salem, Tamil Nadu, India\\
+\texttt{[author-email@domain.edu]}}
+\and
+\IEEEauthorblockN{RAMYA A}
+\IEEEauthorblockA{Department of Computer Science and Engineering\\
+Knowledge Institute of Technology\\
+Salem, Tamil Nadu, India\\
+\texttt{vramya28112005@gmail.com}}
+}
+
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+Traditional point-of-entry authentication mechanisms---including Personal Identification Numbers (PINs), passwords, and one-time physiological biometrics such as fingerprint or facial recognition---verify user identity exclusively at the moment of device unlock. Once unlocked, mobile operating systems grant an implicit, unbounded trust session, exposing devices to post-unlock vulnerabilities including unauthorized physical access, shoulder surfing, session hijacking, and snatch-and-run theft. Continuous authentication addresses this gap by passively verifying the active user through behavioral biometrics such as keystroke dynamics, touch gesture kinematics, and inertial sensor patterns. However, two major limitations hinder real-world deployment: behavioral concept drift, where natural shifts in posture, mobility, fatigue, or typing cadence degrade static model accuracy over time, and privacy exposure, where streaming raw interaction telemetry to cloud servers risks leaking sensitive personal content. This paper presents \textbf{AegisFlow}, an offline, on-device continuous authentication framework structured around an eight-stage pipeline: Enroll, Collect, Preprocess, Feature Extraction, TensorFlow Lite (TFLite) Machine Learning Inference, Trust Score Engine, Risk-Based Action, and Zero-Drift Adaptation. By enforcing strict content blindness at the operating-system event boundary, quantized local inference, and threshold-gated incremental adaptation, AegisFlow maintains persistent post-unlock verification without cloud connectivity or exposure of raw textual content. In addition, the system integrates user-configurable grace-period timers, customizable freeze thresholds, emergency all-app freeze control, dual Owner/Guest modes, and optional offline peer-to-peer trusted-device control over Bluetooth Low Energy (BLE) / Wi-Fi Direct.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Continuous Authentication, Behavioral Biometrics, Concept Drift, Privacy-Preserving Machine Learning, TensorFlow Lite (TFLite), On-Device Inference, Trust Score Engine, Mobile Security, Zero-Drift Adaptation.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Modern smartphones serve as primary gateways to personal communications, mobile banking, healthcare records, and enterprise infrastructure. Despite the sensitivity of these assets, mainstream mobile security architectures rely predominantly on static, point-of-entry authentication. Once a user enters a PIN, password, or biometric credential, the operating system assumes the same individual holds the device until the screen manually locks or times out. This implicit, unbounded trust session creates a critical post-unlock vulnerability gap that persists throughout every minute the handset remains awake and active.
+
+Existing authentication paradigms fail to reconcile continuous security, low-friction usability, and strict privacy simultaneously. Knowledge-based credentials such as PINs and passwords are slow to repeat, susceptible to shoulder surfing in crowded spaces, and useless once stolen prior to device snatching. One-time physiological biometrics verify identity rapidly at unlock but provide zero verification after the session begins. Cloud-based continuous authentication introduces network round-trip latency, offline failure inside air-gapped or underground environments, upstream bandwidth overhead, and severe privacy liabilities if server logs are intercepted or breached. Conversely, static on-device behavioral models deteriorate as legitimate user habits shift due to posture, fatigue, walking cadence, or screen familiarity---behavioral concept drift.
+
+\subsection{Threat Landscape Across User Segments}
+\begin{itemize}
+    \item \textbf{Everyday Smartphone Users:} Personal photographs, private messaging threads, digital wallets, and mobile banking apps remain exposed if an unlocked phone is placed unattended, lent briefly, or grabbed in transit after a shoulder-surfed PIN. Even a 30-second window allows password resets, OTP interception, or irreversible transfers.
+    \item \textbf{Enterprise and Remote Workers:} Corporate email clients, cloud drive workspaces, VPN tunnels, and collaboration apps reside on endpoints used in shared offices, airports, and transit hubs, exposing proprietary documents and SSO tokens to insider misuse or opportunistic takeover.
+    \item \textbf{Security and IT Operations Teams:} Organizations administering zero-trust policies face elevated breach risk when static screen-lock timeouts (2--10 minutes) contradict least-privilege assumptions, lacking an unobtrusive secondary verification layer that detects physical hand-off events.
+    \item \textbf{Financial, Healthcare, and High-Security Sectors:} High-stakes mobile approvals, regulated EHR records, and privileged authenticators require ongoing identity assurance beyond initial unlock without centralized cloud profiling that conflicts with data-minimization mandates.
+\end{itemize}
+
+\subsection{Summary of Research Contributions}
+\begin{enumerate}
+    \item \textbf{Content-Blind Multimodal Sensing Architecture:} OS-boundary stripping collects exclusively numerical timing, kinematic touch geometry, and tri-axial IMU vectors across Android \texttt{SensorManager} and \texttt{AccessibilityService} (\texttt{canRetrieveWindowContent="false"}), discarding text, UI trees, clipboard, audio/video, and GPS.
+    \item \textbf{Quantized On-Device TFLite Pipeline with Deterministic Fallback:} Eight-stage pipeline executing off the UI thread runs an INT8/FP16 quantized \texttt{[1,32]} $\to$ \texttt{[1,1]} flatbuffer inside a background isolate (target $< 20$~ms), paired with a weighted Mahalanobis + cosine-similarity fallback scorer.
+    \item \textbf{Threshold-Gated Zero-Drift Adaptation Protocol:} Combines confidence gating ($T_t \ge \tau_{\text{adapt}} = 85$), corroborated Owner unlock state, a bounded 64-slot encrypted FIFO replay buffer, and 12 immutable anchor enrollment vectors calibrated only while idle and charging.
+    \item \textbf{System-Level Emergency All-App Freeze Guard:} Integrates customizable grace timers (\texttt{30s/1m/5m/10m}/custom), a Freeze Trigger Score slider ($20$--$70$), emergency app whitelisting, dual Owner/Guest mode isolation, \texttt{FLAG\_SECURE}, and two-step Owner PIN $\to$ Biometric unlock.
+    \item \textbf{Zero-Network Offline Trusted-Device Pairing:} Zero-dependency Kotlin BLE / Wi-Fi Direct control plane authenticated with per-pair 256-bit HMAC-SHA256 shared keys (Android Keystore), 6-digit pairing confirmation, replay defense, and \texttt{INTERNET} removed from the manifest.
+\end{enumerate}
+
+\section{Literature Survey}
+Patel \textit{et al.}~\cite{patel2016} published an early comprehensive review of continuous mobile authentication, formalizing the post-unlock threat model across face/gaze, voice, touch, keystroke, and gait modalities and highlighting accuracy--battery--usability trade-offs. They showed continuous camera capture consumes excessive power and raises privacy objections, motivating low-power inertial and interaction fusion, though they did not detail poisoning-resistant online adaptation protocols.
+
+Frank \textit{et al.}~\cite{frank2013} introduced \textit{Touchalytics}, proving that geometric and kinematic descriptors during normal scrolling (stroke length, curvature, pressure, timing) distinguish legitimate owners from impostors silently. However, static batch-trained classifiers (k-NN, SVM) lack threshold-gated incremental retraining, leaving long-term deployments exposed to posture-induced concept drift.
+
+Teh \textit{et al.}~\cite{teh2013} surveyed keystroke dynamics biometrics, categorizing dwell time, flight time, and n-graph timing intervals. Timing signatures preserve privacy when key identifiers are discarded early, yet keystroke dynamics alone produces sparse signals during passive browsing and shifts across seated versus walking states.
+
+Abuhamad \textit{et al.}~\cite{abuhamad2020} surveyed sensor-based continuous authentication using accelerometer, gyroscope, magnetometer, and orientation streams, emphasizing involuntary grip tilt and micro-tremors resilient to conscious mimicry. They flagged polling battery drain, mobility transitions, cloud trace privacy leakage, and lack of standardized poisoning defenses as key barriers.
+
+Gama \textit{et al.}~\cite{gama2014} formalized sudden, gradual, incremental, and recurring concept drift shifts between $P_t(X,y)$ and $P_0(X,y)$, showing that naive retraining causes catastrophic forgetting while ignoring drift causes monotonic error growth---directly motivating AegisFlow's dual-buffer anchor + FIFO design.
+
+David \textit{et al.}~\cite{david2021} introduced TensorFlow Lite Micro for TinyML, demonstrating that INT8/FP16 quantization and operator fusion enable low-latency local inference on resource-constrained edge CPUs/NPUs without cloud dependencies. However, TinyML provides only the inference substrate rather than OS-level content blindness, hysteresis smoothing, poisoning defense, or emergency app locking.
+
+\begin{table*}[t]
+\centering
+\caption{Comparative Literature Survey Matrix --- Prior Works vs.\ Proposed AegisFlow}
+\label{tab:lit_matrix}
+\begin{tabularx}{\textwidth}{@{}lYYYYY@{}}
+\toprule
+\textbf{Study / System} & \textbf{Primary Modality} & \textbf{Execution Mode} & \textbf{Concept Drift Handling} & \textbf{Poisoning Resistance} & \textbf{Content Privacy} \\
+\midrule
+Patel \textit{et al.} (2016)~\cite{patel2016} & Multi-modal survey (touch, IMU, face, voice) & Conceptual (local/cloud mix) & Identified as open challenge & Not specified & Highlights camera/raw-data risk \\
+Frank \textit{et al.} (2013)~\cite{frank2013} & Touch gesture kinematics (\textit{Touchalytics}) & Offline batch research eval & Static trained model & N/A (static) & Non-semantic touch geometry \\
+Teh \textit{et al.} (2013)~\cite{teh2013} & Keystroke timing (dwell/flight/digrams) & Survey (desktop \& mobile) & Notes fatigue/posture drift & Not specified & Timing-only; text discarded \\
+Abuhamad \textit{et al.} (2020)~\cite{abuhamad2020} & IMU sensors (accel, gyro, orientation) & Survey (cloud \& edge ML) & Notes mobility/grip drift & Flags adversarial gap & Warns against cloud trace leakage \\
+Gama \textit{et al.} (2014)~\cite{gama2014} & General streaming data & Algorithmic framework & Explicit drift taxonomy & Assumes benign stream & Domain-agnostic \\
+David \textit{et al.} (2021)~\cite{david2021} & TinyML runtime (TFLite Micro) & 100\% on-device quantized & Static flatbuffer runtime & Out of runtime scope & Local execution substrate \\
+\textbf{AegisFlow (Proposed)} & \textbf{Keystroke + Touch + IMU (32-dim)} & \textbf{100\% offline Android (0 INTERNET)} & \textbf{$\tau_{\text{adapt}}$-gated FIFO + idle calibration} & \textbf{Anchors + unlocked corroboration} & \textbf{OS-boundary stripping; 0 text/GPS} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\section{Existing System}
+Contemporary Android and iOS security stacks enforce authentication exclusively at point-of-entry lock screens via PINs, passphrases, patterns, or hardware-backed \texttt{BiometricPrompt} APIs. As depicted in Fig.~\ref{fig:existing}, once initial authentication succeeds at $t_0$, the OS transitions to an implicit, unbounded trust session governed solely by the screen-off timeout. Even high-security banking and enterprise apps inherit this assumption, leaving the window between $t_0$ and compromise unguarded whenever the handset changes hands.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig1_existing_workflow.png}
+\caption{Existing point-of-entry mobile authentication workflow illustrating the unbounded post-unlock vulnerability gap.}
+\label{fig:existing}
+\end{figure}
+
+\section{Problems of the Current System}
+\begin{enumerate}
+    \item \textbf{Unbounded Post-Unlock Vulnerability:} Dismissing Android's Keyguard after \texttt{BiometricPrompt} or PIN entry grants full IPC and launcher access until timeout, letting any holder inherit open session tokens.
+    \item \textbf{Shoulder-Surfing-to-Snatch Attack Chain:} Observing a PIN in public before snatching an unlocked handset defeats static credentials and enables rapid OTP/banking takeover.
+    \item \textbf{Cloud RTT Latency and Breach Surface:} Streaming raw telemetry introduces variable network RTT, fails offline/in tunnels, drains radio power, and creates centralized behavioral honeypots.
+    \item \textbf{Static Model FRR Degradation Under Concept Drift:} Frozen models cannot absorb legitimate changes in grip, case, fatigue, or transit vibration, increasing FRR over time.
+    \item \textbf{Adversarial Model Poisoning in Naive Online Retraining:} Uncontrolled retraining lets an impostor gradually shift decision boundaries toward their own profile.
+    \item \textbf{Absence of Graduated, Context-Aware Risk Responses:} Binary lock states lack step-up escalation, grace countdowns, safe Guest isolation, and emergency-preserving all-app freeze locks.
+\end{enumerate}
+
+\section{Proposed System}
+AegisFlow is implemented on Android with Flutter (Clean Architecture + Riverpod) and a native Kotlin platform bridge, explicitly removing \texttt{INTERNET} and \texttt{ACCESS\_NETWORK\_STATE} permissions via \texttt{tools:node="remove"}.
+
+\subsection{Core System Design Pillars}
+\begin{itemize}
+    \item \textbf{Continuous Verification:} Passive background isolates and a 25--50~Hz foreground sensor service keep Owner sessions frictionless while intercepting divergent behavior.
+    \item \textbf{Strict Privacy-by-Design (Content Blindness):} No typed text, clipboard, UI labels, screenshots, audio/video, or raw GPS are collected, stored, or transmitted; ephemeral arrays are zeroed after extraction.
+    \item \textbf{Zero-Drift Adaptation:} Updates occur only when $T_t \ge \tau_{\text{adapt}} = 85$ and unlocked Owner corroboration holds, bounded by a 64-slot FIFO buffer and 12 immutable anchors.
+    \item \textbf{Offline Resilience \& Local Control:} Enrollment, inference, encryption, all-app locking, and optional BLE / Wi-Fi Direct peer control run 100\% locally.
+\end{itemize}
+
+\subsection{Twelve-Screen User-Facing Workflow}
+(1)~\textit{Welcome / Onboarding Home}; (2)~\textit{User Registration \& Permission Rationale}; (3)~\textit{Owner PIN Setup} (4/6-digit, PBKDF2, \texttt{FLAG\_SECURE}); (4)~\textit{Guest PIN Setup}; (5)~\textit{Behavioral Data Collection Setup} (7/14/30-day baseline); (6)~\textit{Learning Phase Dashboard}; (7)~\textit{Active Security Dashboard} (gradient pulsing shield, radial Trust Score Gauge with freeze tick, 7-day \texttt{fl\_chart} stability curve, grace countdown banner, Threat Simulator); (8)~\textit{Emergency / Freeze Alert Lock}; (9)~\textit{Dual-Verification Hub} (Owner PIN $\to$ Biometric 2-step unlock; timed Guest Mode); (10)~\textit{Profile, Privacy \& Timing Settings} (\texttt{30s/1m/5m/10m}/custom grace timer, $20$--$70$ freeze slider, Permission Verification Dashboard, Emergency Allowed Apps selector, Trusted Nearby Devices link); (11)~\textit{Global Security Mode Switch} (Learning vs.\ Active); and (12)~\textit{Zero-Drift Status \& Live Diagnostics} (latency, fill, Hz, RAM/battery, $\tau_{\text{adapt}}$ gate, live content-blind test pad, root/debug checks, rolling logs).
+
+\section{Methodology}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{fig2_aegisflow_architecture.png}
+\caption{Proposed AegisFlow eight-stage on-device continuous authentication architecture enforcing content blindness and threshold-gated Zero-Drift adaptation.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Eight-Stage Pipeline Overview}
+Fig.~\ref{fig:arch} illustrates the sequential pipeline: (1)~Enroll, (2)~Collect, (3)~Preprocess, (4)~Feature Extraction, (5)~TFLite ML Inference, (6)~Trust Score Engine, (7)~Risk-Based Action, and (8)~Zero-Drift Adaptation.
+
+\subsection{Behavioral Modalities and Privacy-by-Design}
+\begin{table}[t]
+\centering
+\caption{Collected Non-Semantic Modalities and Privacy Guarantees}
+\label{tab:modalities}
+\begin{tabularx}{\columnwidth}{@{}lYY@{}}
+\toprule
+\textbf{Modality} & \textbf{Collected Numerical Signals} & \textbf{Privacy Guarantee} \\
+\midrule
+Keystroke Dynamics & Dwell time, flight time, digram intervals, press pressure & Character codes \& text discarded at OS boundary \\
+Touch Kinematics & Coords, curvature, contact area, velocity, accel, jerk, momentum & UI labels, text fields \& screen buffers never read \\
+Inertial Sensors & Tri-axial accel, gyro \& orientation (25--50~Hz) & Raw GPS, audio \& video feeds excluded \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Signal Conditioning and Standardization}
+Degenerate keystroke/touch outliers are discarded immediately. Tri-axial accel and gyro vectors pass through a first-order low-pass IIR filter ($\alpha_{\text{lpf}} = 0.35$). Monotonic timestamps segment streams into overlapping 3.0~s sliding windows (1.5~s stride, 30~Hz nominal / 50~Hz elevated). Standardized features satisfy:
+\begin{equation}
+    z_{t,i} = \mathrm{clip}\!\left(\frac{x_{t,i} - \mu_i}{\max(\sigma_i, \epsilon)},\,-6,\,6\right), \quad i = 1,\dots,32.
+\end{equation}
+
+\subsection{Quantized TFLite Inference and Deterministic Fallback}
+Inference runs off the UI thread inside a background Dart Isolate using a \texttt{[1,32]} $\to$ \texttt{[1,1]} flatbuffer contract (\texttt{assets/models/aegisflow\_quant\_int8.tflite}). Prior to bundling a trained binary, \texttt{TFLiteInferenceEngine} activates a deterministic isolate-backed fallback scorer fusing weighted diagonal Mahalanobis distance and max anchor cosine similarity with an acute snatch impulse penalty ($\Delta a > 7.5~\text{m/s}^2$).
+
+\begin{table*}[t]
+\centering
+\caption{Complete 32-Dimensional Non-Semantic Feature Extraction Schema (3.0~s Window, 25--50~Hz Adaptive Sampling)}
+\label{tab:features}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}clllY@{}}
+\toprule
+\textbf{Idx} & \textbf{Modality} & \textbf{Feature Name} & \textbf{Definition / Formula} & \textbf{Behavioral Signal Captured} \\
+\midrule
+0--2 & Keystroke & \texttt{dwellMean}, \texttt{dwellStd}, \texttt{dwellIQR} & $\mathrm{mean/std/IQR}(t_{\text{rel}} - t_{\text{press}})$ & Hold duration, rhythm consistency, robust spread \\
+3--4 & Keystroke & \texttt{flightMean}, \texttt{flightStd} & $\mathrm{mean/std}(t_{\text{press},k} - t_{\text{rel},k-1})$ & Inter-key transition speed and cadence variability \\
+5--7 & Keystroke & \texttt{dwellDigram}, \texttt{pressureMean}, \texttt{rhythmicRatio} & $d/\mathrm{digram}$, $\mathrm{mean}(p_k)$, $\mathrm{clip}(d/f,0.05,5)$ & Digram timing proportion, intensity, timing balance \\
+8--12 & Touch & \texttt{velMean/Max/Std}, \texttt{accelAbsMean}, \texttt{jerkMax} & $\mathrm{stats}(|v_i|)$, $\mathrm{mean}(|dv/dt|)$, $\max(|da/dt|)$ & Scroll/swipe speed, energy, initiation sharpness \\
+13--14 & Touch & \texttt{curvatureMean}, \texttt{straightnessMean} & $\mathrm{mean}(\kappa_i)$, $\mathrm{mean}(d_{\text{chord}}/d_{\text{path}})$ & Natural thumb arc curvature and path linearity \\
+15--19 & Touch & \texttt{contactMajor/Minor/IQR}, \texttt{momentum}, \texttt{durMedian} & Ellipse axes, $\mathrm{IQR}(M\cdot m)$, fling, $\mathrm{median}(\Delta t)$ & Thumb vs.\ finger geometry, inertia, gesture duration \\
+20--24 & IMU & \texttt{accMagMean/Std/Skew}, \texttt{gyrMagMean/Std} & Moments of $\|\mathbf{a}\|$, $\|\mathbf{g}\|$ & Gravity baseline, steadiness, motion asymmetry, jitter \\
+25--28 & IMU & \texttt{pitchMean/Std}, \texttt{rollMean/Std} & $\mathrm{atan2}$ viewing tilt \& lean stats & Screen viewing tilt, hand lean, posture sway \\
+29--31 & IMU & \texttt{tremorEnergy}, \texttt{gripStability}, \texttt{snatchImpulse} & $\sigma_g^2{\cdot}100$, $(1+0.1(\sigma_p{+}\sigma_r))^{-1}$, $|\max\|\mathbf{a}\|{-}\mu_a|$ & Micro-tremor proxy, hold steadiness, acute grab spike \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Trust Score Dynamics and Formal Algorithm}
+Session confidence $T_t \in [0,100]$ updates via dual-alpha EWMA with hysteresis ($\alpha_{\text{drop}} = 0.58$, $\alpha_{\text{norm}} = 0.24$):
+\begin{equation}
+    T_t = \mathrm{clip}\!\left((1 - \alpha_t)\,T_{t-1} + \alpha_t\,(100 \cdot s_t),\,0,\,100\right).
+\end{equation}
+Emergency Freeze engages in Active Security Mode when:
+\begin{equation}
+    \bigl(T_t < \theta_{\text{freeze}} \;\land\; t - t_{\text{breach}} \ge G\bigr) \;\lor\; \text{SnatchSpike}_t \;\lor\; \text{CMD\_FREEZE}_{\text{valid}}.
+\end{equation}
+Stage~8 buffers $\mathbf{x}_t$ in the 64-slot FIFO replay buffer $\mathcal{B}$ alongside 12 immutable anchors $\mathcal{A}$ iff:
+\begin{equation}
+    \bigl(T_t \ge \tau_{\text{adapt}}\bigr) \;\land\; \text{CorroboratedUnlock}_t \;\land\; \neg\text{GuestMode}_t, \quad \tau_{\text{adapt}} = 85.
+\end{equation}
+
+\begin{algorithm}[t]
+\caption{AegisFlow Verification \& Zero-Drift Adaptation}
+\label{alg:aegisflow}
+\scriptsize
+\begin{algorithmic}[1]
+\REQUIRE Window $W_t$; mode $\in\{\text{LEARN},\text{ACTIVE}\}$; $\theta_{\text{freeze}}\in[20,70]$; grace $G$; $\tau_{\text{adapt}}=85$
+\ENSURE $T_t$, risk action $a_t$, freeze lock $\in\{0,1\}$
+\IF{$\text{GuestMode}_t$} \RETURN $(T_{t-1}, \text{ISOLATED\_GUEST}, 0)$ \ENDIF
+\STATE $W'_t \gets \text{LowPassIIR}(\text{OutlierReject}(\text{AlignTS}(W_t)), \alpha{=}0.35)$
+\STATE $\mathbf{x}_t \gets \text{ExtractFeatures32}(W'_t)$ \hfill \textit{// zero raw text / GPS}
+\STATE $\mathbf{z}_t \gets \mathrm{clip}((\mathbf{x}_t - \boldsymbol{\mu}) / \max(\boldsymbol{\sigma},\epsilon), -6, 6)$
+\STATE $s_t \gets \text{RunIsolateTFLiteOrFallback}(\mathbf{z}_t, \mathbf{x}_t, \mathcal{A}, \boldsymbol{\mu}, \boldsymbol{\sigma})$
+\STATE $\text{snatch} \gets (x_t[31] > 7.8) \land \text{MotionLockEnabled}$
+\STATE $\alpha_t \gets (100 s_t < T_{t-1} - 18 \lor \text{snatch})\;?\;0.58 : 0.24$
+\STATE $T_t \gets \mathrm{clip}((1-\alpha_t)T_{t-1} + \alpha_t(100 s_t), 0, 100)$
+\IF{$\text{snatch} \land T_t > \theta_{\text{freeze}} - 6$} \STATE $T_t \gets \max(8, T_t - 28)$ \ENDIF
+\IF{$T_t < \theta_{\text{freeze}}$}
+  \STATE \textbf{if} $t_{\text{breach}} = \bot$ \textbf{then} $t_{\text{breach}} \gets \text{now}()$
+  \IF{$(\text{snatch} \lor \text{now}() - t_{\text{breach}} \ge G) \land \text{mode}{=}\text{ACTIVE}$}
+    \STATE Enable \texttt{FLAG\_SECURE}; SyncAllAppFreeze(true); \textbf{lock} $\gets 1$
+  \ENDIF
+\ELSE \STATE $t_{\text{breach}} \gets \bot$
+\ENDIF
+\IF{$T_t \ge \tau_{\text{adapt}} \land \text{CorroboratedUnlock}_t$}
+  \STATE \textbf{if} $|\mathcal{B}| \ge 64$ \textbf{then} $\mathcal{B}.\text{popFront}()$
+  \STATE $\mathcal{B}.\text{pushBack}(\mathbf{x}_t)$
+  \STATE \textbf{if} IsCharging $\land$ IsIdle $\land |\mathcal{B}| \ge 8$ \textbf{then} UpdateNorm($\mathcal{A}\cup\mathcal{B}$, 0.06)
+\ENDIF
+\STATE ZeroMemory($\mathbf{x}_t$); ZeroMemory($\mathbf{z}_t$)
+\RETURN $(T_t, a_t, \text{lock})$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Security Hardening and Offline Peer-Link Protocol}
+PINs and local passwords use salted PBKDF2-HMAC-SHA256 with constant-time comparison; keys, anchors, and peer secrets reside in Android Keystore (\texttt{AES-256-GCM}); anonymized audit logs use SQLCipher. \texttt{FLAG\_SECURE} protects PIN and Freeze screens, and \texttt{SecurityIntegrityHelper} detects root/debug state. \texttt{AegisFlowAccessibilityService} enforces \texttt{canRetrieveWindowContent="false"} and intercepts non-whitelisted foreground apps during freeze until Owner PIN $\to$ Biometric 2-step unlock completes. Optional offline BLE / Wi-Fi Direct control packets (\texttt{STATUS\_REPORT}, \texttt{CMD\_FREEZE}, \texttt{CMD\_PING}) use HMAC-SHA256 with per-pair 256-bit key $K$, replay-nonce filtering, $\pm 120$~s clock skew checks, and strict forbidden-key rejection:
+\begin{equation}
+    \sigma = \mathrm{HMAC\text{-}SHA256}\!\left(K,\;\text{type}\,\|\,\text{senderId}\,\|\,\text{ts}\,\|\,\text{nonce}\,\|\,\text{payload}\right).
+\end{equation}
+
+\section{Results, Evaluation Protocol and Discussion}
+
+\subsection{Cloud vs.\ Proposed On-Device Architecture}
+\begin{table}[t]
+\centering
+\caption{Operational Comparison: Cloud-Based vs.\ Proposed AegisFlow}
+\label{tab:comparison}
+\begin{tabularx}{\columnwidth}{@{}lYY@{}}
+\toprule
+\textbf{Dimension} & \textbf{Cloud-Based Auth} & \textbf{Proposed AegisFlow} \\
+\midrule
+Inference Latency & Network RTT dependent & Local CPU/NPU (target $< 20$~ms) \\
+Offline Availability & Non-functional offline & Full air-gapped operation \\
+Bandwidth Overhead & Continuous upstream logs & Zero upstream telemetry \\
+Privacy Exposure & Centralized breach risk & 0 text / 0 GPS stored locally \\
+Emergency Control & Delayed by push RTT & Instant local Accessibility Guard \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Automated Software Verification Suite (15 / 15 Passing)}
+All 15 unit tests passed via \texttt{flutter test} (\texttt{test/pipeline\_test.dart} and \texttt{test/peer\_link\_test.dart}), validating PBKDF2 hashing, RAM zeroing, snatch-and-run lockouts, custom $20$--$70$ Freeze Trigger slider, \texttt{30s/1m/5m/10m} grace timers, Learning/Guest isolation, $\tau_{\text{adapt}}$ poisoning rejection, 64-slot FIFO capping, 6-digit peer pairing, HMAC-SHA256 signing, replay/spoof/stale rejection, content-blind packet enforcement, and verified \texttt{CMD\_FREEZE} execution.
+
+\subsection{Threat Vector and Mitigation Matrix}
+\begin{table}[t]
+\centering
+\caption{Attack Vector and Mitigation Matrix}
+\label{tab:threats}
+\begin{tabularx}{\columnwidth}{@{}lY@{}}
+\toprule
+\textbf{Threat Vector} & \textbf{AegisFlow Defense Layer \& Response} \\
+\midrule
+Unattended Unlocked Access & Divergent timing/touch erodes $T_t$; grace expiry triggers All-App Freeze Lock \\
+Shoulder Surfing + Snatch & Acute spike $\Delta a > 7.8~\text{m/s}^2$ collapses $T_t$ immediately, neutralizing stolen PIN \\
+Adversarial Model Poisoning & $\tau_{\text{adapt}} \ge 85$ gate + Owner corroboration + 12 immutable anchors reject drift \\
+Replay / Mimicry Attack & Involuntary IMU micro-tremors and multi-modal fusion defeat static mimicry \\
+Spoofed Peer \texttt{CMD\_FREEZE} & Constant-time HMAC-SHA256, nonce tracking, $\pm 120$~s skew \& pairing check drop packet \\
+Network Privacy Inference & Zero \texttt{INTERNET} permission, OS-boundary stripping \& RAM zeroing prevent exfiltration \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Longitudinal Field Trial Protocol and Empirical Template}
+Physical multi-user trials across seated, walking, and transit contexts (7/14/30-day baselines, zero raw text/GPS logged) must populate Table~\ref{tab:benchmarks}.
+
+\begin{table}[t]
+\centering
+\caption{Empirical Benchmark Template (Populate from Physical Android Trials)}
+\label{tab:benchmarks}
+\begin{tabularx}{\columnwidth}{@{}lY@{}}
+\toprule
+\textbf{Metric} & \textbf{Measured Value (Budget / Slot)} \\
+\midrule
+Equal Error Rate (EER, Static Baseline) & \texttt{[Measure on Device]} \\
+Equal Error Rate (EER, Zero-Drift AegisFlow) & \texttt{[Measure on Device]} \\
+False Rejection Rate (FRR, Post-Drift) & \texttt{[Measure on Device]} \\
+False Acceptance Rate (FAR, Impostor) & \texttt{[Measure on Device]} \\
+Mean Inference Latency (INT8 TFLite) & \texttt{[Measure on Device]} (budget $< 20$~ms) \\
+Peak Runtime RAM Footprint & \texttt{[Measure on Device]} \\
+24-Hour Battery Drain Overhead & \texttt{[Measure on Device]} (budget $< 3\%$) \\
+Mean Time-to-Freeze (Snatch-and-Run) & \texttt{[Measure on Device]} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Usability vs.\ Security Trade-Offs}
+Temporal hysteresis, user-configurable grace-period timers (\texttt{30s/1m/5m/10m}), Guest Mode isolation, and Emergency Allowed Apps whitelisting protect everyday usability against benign disruptions (one-handed typing, fatigue, gloves, transit vibration) without weakening hard-breach defense.
+
+\section{Conclusion, Limitations and Future Work}
+This paper presented \textbf{AegisFlow}, a fully offline, privacy-preserving continuous authentication framework closing the post-unlock vulnerability gap via an eight-stage on-device pipeline, quantized TFLite inference with isolate fallback, customizable grace/threshold controls, all-app emergency freeze protection, HMAC-SHA256 offline peer pairing, and threshold-gated Zero-Drift adaptation.
+
+\textbf{Limitations:} Cold-start enrollment requires an initial baseline (7--30 days recommended); a compromised/rooted OS kernel can bypass user-space Accessibility guards despite heuristic checks; and empirical EER/FRR/FAR/battery benchmarks remain pending physical multi-user trials (Table~\ref{tab:benchmarks}).
+
+\textbf{Future Work:} Conduct IRB-consented longitudinal multi-user Android trials; migrate inference to \texttt{flutter\_litert} with TEE/StrongBox model attestation; reduce cold-start overhead via meta-learned behavioral encoders; and explore encrypted cross-device calibration without raw telemetry sharing.
+
+\begin{thebibliography}{00}
+\bibitem{patel2016} V.~M.~Patel, R.~Chellappa, D.~Chandra, and B.~Barbello, ``Continuous user authentication on mobile devices: Recent progress and remaining challenges,'' \textit{IEEE Signal Processing Magazine}, vol.~33, no.~4, pp.~49--61, 2016.
+\bibitem{frank2013} M.~Frank, R.~Biedert, E.~Ma, I.~Martinovic, and D.~Song, ``Touchalytics: On the applicability of touchscreen input as a behavioral biometric for continuous authentication,'' \textit{IEEE Trans.\ Inf.\ Forensics Security}, vol.~8, no.~1, pp.~136--148, 2013.
+\bibitem{teh2013} P.~S.~Teh, A.~B.~J.~Teoh, and S.~Yue, ``A survey of keystroke dynamics biometrics,'' \textit{The Scientific World Journal}, vol.~2013, Art.~no.~408280, 2013.
+\bibitem{abuhamad2020} M.~Abuhamad, A.~Abusnaina, D.~Nyang, and D.~Mohaisen, ``Sensor-based continuous authentication of smartphones' users using behavioral biometrics: A contemporary survey,'' \textit{IEEE Internet Things J.}, vol.~8, no.~1, pp.~65--84, 2020.
+\bibitem{gama2014} J.~Gama, I.~\v{Z}liobait\.{e}, A.~Bifet, M.~Pechenizkiy, and A.~Bouchachia, ``A survey on concept drift adaptation,'' \textit{ACM Computing Surveys}, vol.~46, no.~4, pp.~1--37, 2014.
+\bibitem{david2021} R.~David \textit{et al.}, ``TensorFlow Lite Micro: Embedded machine learning for TinyML systems,'' \textit{Proc.\ MLSys}, vol.~3, pp.~800--811, 2021.
+\end{thebibliography}
+
+\end{document}

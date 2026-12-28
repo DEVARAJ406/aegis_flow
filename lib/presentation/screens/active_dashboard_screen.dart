@@ -166,10 +166,10 @@ class ActiveDashboardScreen extends ConsumerWidget {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Trusted Nearby Devices',
-                      onPressed: () => context.push('/trusted-devices'),
+                      tooltip: 'Trusted Remote Control',
+                      onPressed: () => context.push('/ble-remote'),
                       icon: const Icon(
-                        Icons.phonelink_lock_rounded,
+                        Icons.bluetooth_rounded,
                         color: Colors.white,
                       ),
                     ),
