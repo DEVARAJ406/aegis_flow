@@ -146,7 +146,34 @@ class SettingsScreen extends ConsumerWidget {
                     color: Theme.of(ctx).textTheme.bodySmall?.color,
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: (state.isFreezeTimerRunning
+                            ? AppColors.safeEmerald
+                            : AppColors.warningAmber)
+                        .withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    state.emergencyLocked
+                        ? 'Current timer: ${_presetLabel(state.gracePeriodSeconds)} — Frozen'
+                        : state.isFreezeTimerRunning
+                            ? 'Current timer: ${_presetLabel(state.gracePeriodSeconds)} — Active (${state.freezeCountdownRemainingSeconds}s left)'
+                            : 'Current timer: ${_presetLabel(state.gracePeriodSeconds)} — Paused',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: state.isFreezeTimerRunning
+                          ? AppColors.safeEmerald
+                          : AppColors.warningAmber,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 ElevatedButton(
                   onPressed: () => Navigator.pop(ctx),
                   child: const Text('Done'),
@@ -175,8 +202,6 @@ class SettingsScreen extends ConsumerWidget {
             onSelected: (value) {
               if (value == 'freeze_timing') {
                 _openFreezeTimingSheet(context, ref);
-              } else if (value == 'ble_remote') {
-                context.push('/ble-remote');
               }
             },
             itemBuilder: (_) => const [
@@ -188,17 +213,6 @@ class SettingsScreen extends ConsumerWidget {
                         size: 20, color: AppColors.trustBlue),
                     SizedBox(width: 10),
                     Text('Freeze Timing Settings'),
-                  ],
-                ),
-              ),
-              PopupMenuItem<String>(
-                value: 'ble_remote',
-                child: Row(
-                  children: [
-                    Icon(Icons.bluetooth_rounded,
-                        size: 20, color: AppColors.cyberCyan),
-                    SizedBox(width: 10),
-                    Text('Trusted Remote Control'),
                   ],
                 ),
               ),

@@ -4,12 +4,12 @@
     <!--
       PRIVACY-BY-DESIGN:
       AegisFlow intentionally declares ZERO INTERNET / NETWORK permissions.
-      All checks, encrypted storage, and Bluetooth remote freeze run 100% offline.
+      All checks, encrypted storage, and freeze locks run 100% offline.
     -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
-    <!-- Hardware biometrics for Owner verification -->
+    <!-- Hardware biometrics for Owner Step 2 unlock verification -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- Passive low-power motion monitoring & notifications -->
@@ -25,30 +25,11 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- Offline Bluetooth (BLE) Remote Freeze permissions -->
-    <uses-permission android:name="android.permission.BLUETOOTH" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-
-    <!-- Local Wi-Fi state checks -->
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <uses-permission
-        android:name="android.permission.NEARBY_WIFI_DEVICES"
-        android:usesPermissionFlags="neverForLocation"
-        tools:targetApi="tiramisu" />
-
     <uses-feature
         android:name="android.hardware.sensor.accelerometer"
         android:required="false" />
     <uses-feature
         android:name="android.hardware.sensor.gyroscope"
-        android:required="false" />
-    <uses-feature
-        android:name="android.hardware.bluetooth_le"
         android:required="false" />
 
     <!-- Allows Emergency Apps screen to list launchable Android apps -->

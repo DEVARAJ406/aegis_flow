@@ -17,26 +17,20 @@ import io.flutter.plugin.common.MethodChannel
 
 /**
  * FlutterFragmentActivity host (required by `local_auth` hardware biometrics)
- * exposing AegisFlow's native MethodChannels & EventChannels:
+ * exposing AegisFlow's native MethodChannel & EventChannels:
  * - FLAG_SECURE screen lock
  * - Foreground low-power sensor service
  * - Emergency All-App Freeze Guard synchronization
  * - Installed launcher apps list for Emergency Apps picker
  * - Permission status & deep-link settings launcher
- * - Native BLE GATT Server (`com.aegisflow.security/ble`) for Offline Remote Freeze
  */
 class MainActivity : FlutterFragmentActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private lateinit var peerRadio: OfflinePeerRadioHelper
-    private lateinit var bleGattServer: BleGattServerManager
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        peerRadio = OfflinePeerRadioHelper(this)
-        bleGattServer = BleGattServerManager(this)
 
-        // Primary app bridge channel
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             METHOD_CHANNEL
@@ -155,69 +149,12 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                             startActivity(i)
                         }
-                        "bluetooth" ->
-                            startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                         "wifi" ->
                             startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                     }
                     result.success(true)
                 }
 
-                "getRadioStatus" -> {
-                    result.success(peerRadio.getRadioStatus())
-                }
-
-                "startPeerAdvertising" -> {
-                    val id = call.argument<String>("deviceId") ?: "af_local"
-                    val name = call.argument<String>("deviceName") ?: "AegisFlow"
-                    result.success(peerRadio.startAdvertising(id, name))
-                }
-
-                "stopPeerAdvertising" -> {
-                    peerRadio.stopAdvertising()
-                    result.success(true)
-                }
-
-                "startPeerDiscovery" -> {
-                    result.success(peerRadio.startDiscovery())
-                }
-
-                "stopPeerDiscovery" -> {
-                    peerRadio.stopDiscovery()
-                    result.success(true)
-                }
-
-                "broadcastPeerPacket" -> {
-                    val packet = call.argument<String>("packet") ?: ""
-                    PeerEventBus.emit(
-                        mapOf(
-                            "event" to "packet_queued",
-                            "bytes" to packet.toByteArray().size
-                        )
-                    )
-                    result.success(packet.isNotEmpty())
-                }
-
-                else -> result.notImplemented()
-            }
-        }
-
-        // Dedicated BLE Peripheral / GATT Server channel for Owner Phone
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            BLE_CHANNEL
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "startGattServer" -> {
-                    result.success(bleGattServer.startServer())
-                }
-                "stopGattServer" -> {
-                    bleGattServer.stopServer()
-                    result.success(true)
-                }
-                "isBleServerRunning" -> {
-                    result.success(bleGattServer.isRunning())
-                }
                 else -> result.notImplemented()
             }
         }
@@ -251,36 +188,6 @@ class MainActivity : FlutterFragmentActivity() {
                 TouchEventBus.setListener(null)
             }
         })
-
-        EventChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            PEER_CHANNEL
-        ).setStreamHandler(object : EventChannel.StreamHandler {
-            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                PeerEventBus.setListener { payload ->
-                    mainHandler.post { events?.success(payload) }
-                }
-            }
-
-            override fun onCancel(arguments: Any?) {
-                PeerEventBus.setListener(null)
-            }
-        })
-
-        EventChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            BLE_EVENTS_CHANNEL
-        ).setStreamHandler(object : EventChannel.StreamHandler {
-            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                BleGattEventBus.setListener { payload ->
-                    mainHandler.post { events?.success(payload) }
-                }
-            }
-
-            override fun onCancel(arguments: Any?) {
-                BleGattEventBus.setListener(null)
-            }
-        })
     }
 
     private fun loadLaunchableApps(): List<Map<String, String>> {
@@ -303,16 +210,6 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: Throwable) {
             emptyList()
         }
-    }
-
-    override fun onDestroy() {
-        if (::peerRadio.isInitialized) {
-            peerRadio.release()
-        }
-        if (::bleGattServer.isInitialized) {
-            bleGattServer.stopServer()
-        }
-        super.onDestroy()
     }
 
     private fun hasUsageStatsPermission(): Boolean {
@@ -344,10 +241,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val METHOD_CHANNEL = "com.aegisflow.security/bridge"
-        private const val BLE_CHANNEL = "com.aegisflow.security/ble"
         private const val SENSOR_CHANNEL = "com.aegisflow.security/sensors"
         private const val TOUCH_CHANNEL = "com.aegisflow.security/touch"
-        private const val PEER_CHANNEL = "com.aegisflow.security/peer"
-        private const val BLE_EVENTS_CHANNEL = "com.aegisflow.security/ble_events"
     }
 }

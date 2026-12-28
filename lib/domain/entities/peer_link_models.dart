@@ -166,26 +166,7 @@ class DiscoveredPeerDevice {
   final String pairingCode;
 }
 
-/// Current Bluetooth / Wi-Fi hardware radio state (read-only check; never auto-enables).
-class RadioStatusSnapshot {
-  const RadioStatusSnapshot({
-    required this.bluetoothSupported,
-    required this.bluetoothEnabled,
-    required this.bluetoothPermissionsGranted,
-    required this.wifiEnabled,
-  });
-
-  final bool bluetoothSupported;
-  final bool bluetoothEnabled;
-  final bool bluetoothPermissionsGranted;
-  final bool wifiEnabled;
-
-  bool get readyForOfflineLink =>
-      (bluetoothSupported && bluetoothEnabled && bluetoothPermissionsGranted) ||
-      wifiEnabled;
-}
-
-/// Emergency allowed app preset exposed in Settings.
+/// Emergency allowed app preset exposed on the Emergency Apps page.
 class EmergencyAppPreset {
   const EmergencyAppPreset({
     required this.id,
@@ -240,7 +221,7 @@ class EmergencyAppPreset {
     EmergencyAppPreset(
       id: 'settings',
       label: 'Settings',
-      subtitle: 'Turn Bluetooth or Wi-Fi on/off',
+      subtitle: 'Open phone settings in emergencies',
       packages: [
         'com.android.settings',
       ],

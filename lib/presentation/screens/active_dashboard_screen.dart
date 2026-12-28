@@ -155,7 +155,7 @@ class ActiveDashboardScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Grace: ${AegisController.formatGraceDuration(state.gracePeriodSeconds)} • Freeze < ${state.freezeThreshold.round()} • ${state.pairedPeers.length} Peer(s)',
+                            'Timer: ${AegisController.formatGraceDuration(state.gracePeriodSeconds)} • Freeze < ${state.freezeThreshold.round()}',
                             style: const TextStyle(
                               color: Color(0xFFE2E8F0),
                               fontSize: 11,
@@ -166,10 +166,10 @@ class ActiveDashboardScreen extends ConsumerWidget {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Trusted Remote Control',
-                      onPressed: () => context.push('/ble-remote'),
+                      tooltip: 'Emergency Apps',
+                      onPressed: () => context.push('/emergency-apps'),
                       icon: const Icon(
-                        Icons.bluetooth_rounded,
+                        Icons.apps_rounded,
                         color: Colors.white,
                       ),
                     ),

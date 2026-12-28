@@ -18,6 +18,22 @@ enum SimulationScenario {
   snatchAndRun,
 }
 
+/// Strict 2-step unlock state machine for Emergency Freeze Lock.
+/// `FROZEN -> step1Pin -> step2Biometric -> unlocked`
+enum FreezeUnlockStage {
+  unlocked,
+  step1Pin,
+  step2Biometric,
+}
+
+/// Outcome of Step 2 biometric confirmation.
+enum BiometricCheckResult {
+  success,
+  failed,
+  unavailable,
+  blockedPinRequired,
+}
+
 /// Learning duration option chosen during Step 5.
 enum LearningDurationOption {
   oneMonth(days: 30, label: '1 Month — Recommended'),

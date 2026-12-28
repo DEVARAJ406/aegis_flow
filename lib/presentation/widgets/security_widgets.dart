@@ -286,7 +286,7 @@ class ThreatSimulatorSheet extends ConsumerWidget {
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: () {
-              controller.unlockAsOwner(method: 'Simulator Reset');
+              controller.completeTwoStepUnlock(method: 'Simulator Reset');
               Navigator.of(context).pop();
             },
             icon: const Icon(Icons.refresh_rounded),

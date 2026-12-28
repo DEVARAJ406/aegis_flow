@@ -8,7 +8,7 @@ class AppConstants {
   static const String appName = 'AegisFlow';
   static const String appTagline = 'Protect Your Device Behaviorally';
   static const String privacyBadge = '100% On-Device';
-  static const String versionLabel = 'v1.1.0 • Zero-Drift + Peer Link';
+  static const String versionLabel = 'v1.2.0 • Secure Local Guard';
 
   // Feature vector contract shared with TFLite flatbuffer.
   static const int featureVectorSize = 32;
@@ -35,6 +35,10 @@ class AppConstants {
   static const List<int> gracePeriodPresetsSeconds = [5, 10, 30, 60, 300, 600];
   static const int defaultGracePeriodSeconds = 30;
 
+  // PIN retry cooldown settings.
+  static const int maxPinWrongAttempts = 3;
+  static const int pinCooldownSeconds = 30;
+
   // EWMA smoothing parameters.
   static const double ewmaAlphaNormal = 0.24;
   static const double ewmaAlphaRapidDrop = 0.58;
@@ -44,21 +48,13 @@ class AppConstants {
   // Inference latency target.
   static const double targetMaxLatencyMs = 20.0;
 
-  // Offline Bluetooth (BLE) Remote Freeze GATT UUIDs.
+  // Local Peer Link packet skew limit (for crypto verification unit tests).
   static const int peerPacketMaxSkewSeconds = 120;
-  static const String peerServiceUuid = '7f94c1a0-5b82-4e11-9d2c-ae615f10b001';
-  static const String bleFreezeServiceUuid =
-      '7f94c1a0-5b82-4e11-9d2c-ae615f10b001';
-  static const String bleFreezeCharacteristicUuid =
-      '7f94c1a0-5b82-4e11-9d2c-ae615f10b002';
 
   // Platform channel names (Kotlin Android bridge).
   static const String methodChannelName = 'com.aegisflow.security/bridge';
   static const String sensorEventChannelName = 'com.aegisflow.security/sensors';
   static const String touchEventChannelName = 'com.aegisflow.security/touch';
-  static const String peerEventChannelName = 'com.aegisflow.security/peer';
-  static const String bleMethodChannelName = 'com.aegisflow.security/ble';
-  static const String bleEventChannelName = 'com.aegisflow.security/ble_events';
 
   // Default emergency-allowed Android packages when device is frozen.
   static const List<String> defaultEmergencyAllowedApps = [
@@ -70,17 +66,16 @@ class AppConstants {
     'com.google.android.contacts',
     'com.android.mms',
     'com.google.android.apps.messaging',
+    'com.google.android.apps.maps',
     'com.android.settings',
     'com.android.emergency',
   ];
 
-  // SharedPreferences keys (non-secret UX config).
+  // SharedPreferences keys (single source of truth for non-secret config).
   static const String prefGracePeriodSeconds = 'af_grace_period_sec';
   static const String prefFreezeThreshold = 'af_freeze_threshold';
   static const String prefEmergencyAllowedApps = 'af_emergency_allowed_apps';
   static const String prefCustomAllowedPackages = 'af_custom_allowed_pkgs';
-  static const String prefPeerControlEnabled = 'af_peer_control_enabled';
-  static const String prefPeerDemoMode = 'af_peer_demo_mode';
   static const String prefDarkMode = 'af_dark_mode';
 
   // Secure storage keys (Android Keystore / Hardware TEE backed).

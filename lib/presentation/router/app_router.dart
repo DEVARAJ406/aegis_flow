@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/aegis_providers.dart';
 import '../screens/active_dashboard_screen.dart';
-import '../screens/ble_remote_screen.dart';
 import '../screens/diagnostics_screen.dart';
 import '../screens/emergency_allowed_apps_screen.dart';
 import '../screens/emergency_lock_screen.dart';
@@ -14,7 +13,6 @@ import '../screens/main_shell.dart';
 import '../screens/owner_pin_screen.dart';
 import '../screens/register_screen.dart';
 import '../screens/settings_screen.dart';
-import '../screens/trusted_device_screen.dart';
 import '../screens/verification_hub_screen.dart';
 import '../screens/welcome_screen.dart';
 
@@ -32,7 +30,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final isLocked = ref.read(aegisProvider).emergencyLocked;
       final path = state.uri.path;
-      // Allow emergency lock -> verify identity or open Emergency Apps.
+      // While frozen, allow only the Freeze Lock screen, Identity Verification,
+      // and whitelisted Emergency Apps page.
       if (isLocked &&
           path != '/emergency-lock' &&
           path != '/verify' &&
@@ -76,10 +75,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/emergency-apps',
         builder: (_, __) => const EmergencyAllowedAppsScreen(),
       ),
-      GoRoute(
-        path: '/ble-remote',
-        builder: (_, __) => const BleRemoteScreen(),
-      ),
       ShellRoute(
         builder: (_, __, child) => MainShell(child: child),
         routes: [
@@ -100,10 +95,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/settings',
             builder: (_, __) => const SettingsScreen(),
-          ),
-          GoRoute(
-            path: '/trusted-devices',
-            builder: (_, __) => const TrustedDeviceScreen(),
           ),
         ],
       ),

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
@@ -8,7 +7,6 @@ import '../../core/constants/app_constants.dart';
 import '../../core/pipeline/behavioral_pipeline.dart';
 import '../../core/platform/native_bridge.dart';
 import '../../core/security/anti_tamper_service.dart';
-import '../../core/security/peer_link_service.dart';
 import '../../data/datasources/encrypted_audit_database.dart';
 import '../../data/datasources/secure_vault_datasource.dart';
 import '../../domain/entities/behavioral_samples.dart';
@@ -40,6 +38,8 @@ class AegisState {
     required this.geoAnomalyAlertEnabled,
     required this.gracePeriodSeconds,
     required this.freezeThreshold,
+    required this.freezeCountdownRemainingSeconds,
+    required this.isFreezeTimerRunning,
     required this.emergencyAllowedPresetIds,
     required this.customAllowedPackages,
     required this.simulationScenario,
@@ -47,6 +47,9 @@ class AegisState {
     required this.isIdleSimulated,
     required this.emergencyLocked,
     required this.emergencyFreezeReason,
+    required this.freezeUnlockStage,
+    required this.pinWrongAttempts,
+    required this.pinCooldownRemainingSeconds,
     required this.guestSession,
     required this.latestSnapshot,
     required this.trustHistory,
@@ -57,15 +60,6 @@ class AegisState {
     required this.acceptedAdaptations,
     required this.rejectedAdaptations,
     required this.pipelineLogs,
-    required this.peerControlEnabled,
-    required this.peerDemoMode,
-    required this.isPeerScanning,
-    required this.radioStatus,
-    required this.pairedPeers,
-    required this.discoveredPeers,
-    required this.peerLogs,
-    required this.bleServerRunning,
-    required this.bleServerMessage,
   });
 
   final bool initialized;
@@ -81,7 +75,7 @@ class AegisState {
   final bool overlayGranted;
   final bool accessibilityGranted;
 
-  // Step 5 & 6 learning phase
+  // Learning phase
   final LearningDurationOption selectedDuration;
   final bool modalityTypingEnabled;
   final bool modalityAppUsageEnabled;
@@ -89,22 +83,27 @@ class AegisState {
   final int learningDay;
   final List<ModalityBaseline> modalities;
 
-  // Step 7 & 11 security mode + Protection & Timing Customization
+  // Security mode + custom freeze timing
   final SecurityMode securityMode;
   final bool realTimeMonitoring;
   final bool motionLockEnabled;
   final bool geoAnomalyAlertEnabled;
   final int gracePeriodSeconds;
   final double freezeThreshold;
+  final int freezeCountdownRemainingSeconds;
+  final bool isFreezeTimerRunning;
   final List<String> emergencyAllowedPresetIds;
   final List<String> customAllowedPackages;
   final SimulationScenario simulationScenario;
   final bool isChargingSimulated;
   final bool isIdleSimulated;
 
-  // Step 8 & 9 lock / guest hub
+  // Freeze lock & strict 2-step unlock state machine
   final bool emergencyLocked;
   final String emergencyFreezeReason;
+  final FreezeUnlockStage freezeUnlockStage;
+  final int pinWrongAttempts;
+  final int pinCooldownRemainingSeconds;
   final GuestSession guestSession;
 
   // Live telemetry
@@ -118,16 +117,7 @@ class AegisState {
   final int rejectedAdaptations;
   final List<String> pipelineLogs;
 
-  // Offline Peer Link (BLE / Wi-Fi Direct, zero INTERNET)
-  final bool peerControlEnabled;
-  final bool peerDemoMode;
-  final bool isPeerScanning;
-  final RadioStatusSnapshot radioStatus;
-  final List<PairedPeerDevice> pairedPeers;
-  final List<DiscoveredPeerDevice> discoveredPeers;
-  final List<String> peerLogs;
-  final bool bleServerRunning;
-  final String bleServerMessage;
+  bool get isPinInCooldown => pinCooldownRemainingSeconds > 0;
 
   double get learningProgress =>
       (learningDay / selectedDuration.days).clamp(0.0, 1.0);
@@ -166,6 +156,8 @@ class AegisState {
     bool? geoAnomalyAlertEnabled,
     int? gracePeriodSeconds,
     double? freezeThreshold,
+    int? freezeCountdownRemainingSeconds,
+    bool? isFreezeTimerRunning,
     List<String>? emergencyAllowedPresetIds,
     List<String>? customAllowedPackages,
     SimulationScenario? simulationScenario,
@@ -173,6 +165,9 @@ class AegisState {
     bool? isIdleSimulated,
     bool? emergencyLocked,
     String? emergencyFreezeReason,
+    FreezeUnlockStage? freezeUnlockStage,
+    int? pinWrongAttempts,
+    int? pinCooldownRemainingSeconds,
     GuestSession? guestSession,
     PipelineSnapshot? latestSnapshot,
     List<TrustHistoryPoint>? trustHistory,
@@ -183,15 +178,6 @@ class AegisState {
     int? acceptedAdaptations,
     int? rejectedAdaptations,
     List<String>? pipelineLogs,
-    bool? peerControlEnabled,
-    bool? peerDemoMode,
-    bool? isPeerScanning,
-    RadioStatusSnapshot? radioStatus,
-    List<PairedPeerDevice>? pairedPeers,
-    List<DiscoveredPeerDevice>? discoveredPeers,
-    List<String>? peerLogs,
-    bool? bleServerRunning,
-    String? bleServerMessage,
   }) =>
       AegisState(
         initialized: initialized ?? this.initialized,
@@ -220,6 +206,9 @@ class AegisState {
             geoAnomalyAlertEnabled ?? this.geoAnomalyAlertEnabled,
         gracePeriodSeconds: gracePeriodSeconds ?? this.gracePeriodSeconds,
         freezeThreshold: freezeThreshold ?? this.freezeThreshold,
+        freezeCountdownRemainingSeconds: freezeCountdownRemainingSeconds ??
+            this.freezeCountdownRemainingSeconds,
+        isFreezeTimerRunning: isFreezeTimerRunning ?? this.isFreezeTimerRunning,
         emergencyAllowedPresetIds:
             emergencyAllowedPresetIds ?? this.emergencyAllowedPresetIds,
         customAllowedPackages:
@@ -230,6 +219,10 @@ class AegisState {
         emergencyLocked: emergencyLocked ?? this.emergencyLocked,
         emergencyFreezeReason:
             emergencyFreezeReason ?? this.emergencyFreezeReason,
+        freezeUnlockStage: freezeUnlockStage ?? this.freezeUnlockStage,
+        pinWrongAttempts: pinWrongAttempts ?? this.pinWrongAttempts,
+        pinCooldownRemainingSeconds:
+            pinCooldownRemainingSeconds ?? this.pinCooldownRemainingSeconds,
         guestSession: guestSession ?? this.guestSession,
         latestSnapshot: latestSnapshot ?? this.latestSnapshot,
         trustHistory: trustHistory ?? this.trustHistory,
@@ -241,15 +234,6 @@ class AegisState {
         acceptedAdaptations: acceptedAdaptations ?? this.acceptedAdaptations,
         rejectedAdaptations: rejectedAdaptations ?? this.rejectedAdaptations,
         pipelineLogs: pipelineLogs ?? this.pipelineLogs,
-        peerControlEnabled: peerControlEnabled ?? this.peerControlEnabled,
-        peerDemoMode: peerDemoMode ?? this.peerDemoMode,
-        isPeerScanning: isPeerScanning ?? this.isPeerScanning,
-        radioStatus: radioStatus ?? this.radioStatus,
-        pairedPeers: pairedPeers ?? this.pairedPeers,
-        discoveredPeers: discoveredPeers ?? this.discoveredPeers,
-        peerLogs: peerLogs ?? this.peerLogs,
-        bleServerRunning: bleServerRunning ?? this.bleServerRunning,
-        bleServerMessage: bleServerMessage ?? this.bleServerMessage,
       );
 }
 
@@ -266,9 +250,6 @@ final antiTamperProvider = Provider<AntiTamperService>(
   (ref) => AntiTamperService(ref.read(nativeBridgeProvider)),
 );
 
-final peerLinkServiceProvider =
-    Provider<PeerLinkService>((_) => PeerLinkService());
-
 final behavioralPipelineProvider = Provider<BehavioralPipeline>((ref) {
   final pipeline = BehavioralPipeline();
   ref.onDispose(pipeline.dispose);
@@ -282,7 +263,6 @@ final aegisProvider = StateNotifierProvider<AegisController, AegisState>((ref) {
     auditDb: ref.read(auditDbProvider),
     bridge: ref.read(nativeBridgeProvider),
     antiTamper: ref.read(antiTamperProvider),
-    peerLink: ref.read(peerLinkServiceProvider),
   );
 });
 
@@ -293,7 +273,6 @@ class AegisController extends StateNotifier<AegisState> {
     required this.auditDb,
     required this.bridge,
     required this.antiTamper,
-    required this.peerLink,
   }) : super(_initialState()) {
     unawaited(_bootstrap());
   }
@@ -303,14 +282,13 @@ class AegisController extends StateNotifier<AegisState> {
   final EncryptedAuditDatabase auditDb;
   final NativeBridge bridge;
   final AntiTamperService antiTamper;
-  final PeerLinkService peerLink;
   final LocalAuthentication _localAuth = LocalAuthentication();
 
   Timer? _pipelineTimer;
+  Timer? _freezeCountdownTimer;
+  Timer? _pinCooldownTimer;
   StreamSubscription<Map<String, dynamic>>? _sensorSub;
   StreamSubscription<Map<String, dynamic>>? _touchSub;
-  StreamSubscription<Map<String, dynamic>>? _peerSub;
-  StreamSubscription<Map<String, dynamic>>? _bleSub;
   SharedPreferences? _prefs;
 
   static AegisState _initialState() {
@@ -366,6 +344,8 @@ class AegisController extends StateNotifier<AegisState> {
       geoAnomalyAlertEnabled: false,
       gracePeriodSeconds: AppConstants.defaultGracePeriodSeconds,
       freezeThreshold: AppConstants.defaultFreezeThreshold,
+      freezeCountdownRemainingSeconds: AppConstants.defaultGracePeriodSeconds,
+      isFreezeTimerRunning: false,
       emergencyAllowedPresetIds: const [
         'dialer',
         'contacts',
@@ -379,6 +359,9 @@ class AegisController extends StateNotifier<AegisState> {
       isIdleSimulated: false,
       emergencyLocked: false,
       emergencyFreezeReason: 'Unusual Behavior Detected',
+      freezeUnlockStage: FreezeUnlockStage.unlocked,
+      pinWrongAttempts: 0,
+      pinCooldownRemainingSeconds: 0,
       guestSession: const GuestSession.inactive(),
       latestSnapshot: PipelineSnapshot(
         timestamp: now,
@@ -393,10 +376,10 @@ class AegisController extends StateNotifier<AegisState> {
         replayBufferCapacity: AppConstants.replayBufferCapacity,
         anchorVectorCount: AppConstants.anchorVectorCount,
         acceptedForAdaptation: true,
-        adaptationGateReason: 'Baseline anchors seeded',
+        adaptationGateReason: 'Baseline ready',
         ramFootprintMb: 11.8,
         estimatedBatteryPercentPerDay: 1.7,
-        activeAction: 'Silent Continuous Verification',
+        activeAction: 'Phone protected quietly',
         snatchSpikeDetected: false,
         graceTimerActive: false,
         graceRemainingSeconds: 0,
@@ -430,26 +413,9 @@ class AegisController extends StateNotifier<AegisState> {
       acceptedAdaptations: 12,
       rejectedAdaptations: 0,
       pipelineLogs: const [
-        '[Enroll] Owner anchor vectors seeded (12 protected vectors)',
-        '[Privacy] Content blindness verified — zero characters buffered',
-        '[Engine] Deterministic on-device scorer ready (< 20 ms target)',
+        '[Ready] Saved safety pattern loaded',
+        '[Privacy] No text or passwords are ever saved',
       ],
-      peerControlEnabled: false,
-      peerDemoMode: true,
-      isPeerScanning: false,
-      radioStatus: const RadioStatusSnapshot(
-        bluetoothSupported: true,
-        bluetoothEnabled: true,
-        bluetoothPermissionsGranted: true,
-        wifiEnabled: true,
-      ),
-      pairedPeers: const [],
-      discoveredPeers: const [],
-      peerLogs: const [
-        '[Bluetooth] Offline remote freeze ready',
-      ],
-      bleServerRunning: false,
-      bleServerMessage: 'Off — turn on to let a trusted phone freeze this device',
     );
   }
 
@@ -460,6 +426,7 @@ class AegisController extends StateNotifier<AegisState> {
       _prefs = null;
     }
 
+    // Load freeze timing & threshold using the single shared keys.
     final encryptedTiming = await vault.loadFreezeTimingSettings();
     final savedGrace = (encryptedTiming?['delaySeconds'] as int?) ??
         _prefs?.getInt(AppConstants.prefGracePeriodSeconds) ??
@@ -473,10 +440,6 @@ class AegisController extends StateNotifier<AegisState> {
     final savedCustomPkgs =
         _prefs?.getStringList(AppConstants.prefCustomAllowedPackages) ??
             const <String>[];
-    final savedPeerEnabled =
-        _prefs?.getBool(AppConstants.prefPeerControlEnabled) ?? false;
-    final savedPeerDemo =
-        _prefs?.getBool(AppConstants.prefPeerDemoMode) ?? true;
     final savedDarkMode = _prefs?.getBool(AppConstants.prefDarkMode) ?? false;
 
     pipeline.trustEngine.configure(
@@ -495,12 +458,9 @@ class AegisController extends StateNotifier<AegisState> {
 
     final savedProfile = await vault.loadUserProfile();
     final savedContacts = await vault.loadTrustedContacts();
-    final savedPeers = await vault.loadPairedPeers();
-    peerLink.loadPairedDevices(savedPeers);
     final hasPin = await vault.hasOwnerPin();
     final integrity = await antiTamper.evaluate();
     final perms = await bridge.checkPermissionStatuses();
-    final radio = await bridge.getRadioStatus();
 
     state = state.copyWith(
       initialized: true,
@@ -516,13 +476,11 @@ class AegisController extends StateNotifier<AegisState> {
           savedContacts.isNotEmpty ? savedContacts : state.trustedContacts,
       integrityReport: integrity,
       gracePeriodSeconds: savedGrace,
+      freezeCountdownRemainingSeconds: savedGrace,
       freezeThreshold: savedThreshold,
       emergencyAllowedPresetIds: savedAllowed,
       customAllowedPackages: savedCustomPkgs,
-      peerControlEnabled: savedPeerEnabled,
-      peerDemoMode: savedPeerDemo,
       darkMode: savedDarkMode,
-      pairedPeers: peerLink.pairedDevices,
       usageAccessGranted: perms['usageAccess'] ?? state.usageAccessGranted,
       sensorsGranted: perms['sensors'] ?? state.sensorsGranted,
       notificationsGranted:
@@ -530,17 +488,13 @@ class AegisController extends StateNotifier<AegisState> {
       overlayGranted: perms['overlay'] ?? state.overlayGranted,
       accessibilityGranted:
           perms['accessibility'] ?? state.accessibilityGranted,
-      radioStatus: RadioStatusSnapshot(
-        bluetoothSupported: radio['bluetoothSupported'] ?? true,
-        bluetoothEnabled: radio['bluetoothEnabled'] ?? true,
-        bluetoothPermissionsGranted: radio['bluetoothPermissions'] ?? true,
-        wifiEnabled: radio['wifiEnabled'] ?? true,
-      ),
     );
 
     unawaited(_syncNativeFreezeGuard());
     _bindNativeStreams();
-    _startLoop();
+    _startPipelineLoop();
+    // Start active freeze countdown timer on startup if protection is ON.
+    startOrRestartFreezeTimer();
   }
 
   Future<void> _syncNativeFreezeGuard() async {
@@ -586,57 +540,9 @@ class AegisController extends StateNotifier<AegisState> {
         );
       }
     });
-
-    _peerSub = bridge.peerEvents().listen((event) {
-      final type = event['event'] as String?;
-      if (type == 'peer_discovered') {
-        final id = event['deviceId'] as String? ?? 'af_peer';
-        final name = event['deviceName'] as String? ?? 'AegisFlow Peer';
-        final rssi = (event['rssi'] as num?)?.toInt() ?? -62;
-        if (!state.discoveredPeers.any((p) => p.deviceId == id)) {
-          final updated = [
-            ...state.discoveredPeers,
-            DiscoveredPeerDevice(
-              deviceId: id,
-              deviceName: name,
-              rssi: rssi,
-              pairingCode: peerLink.generatePairingCode(),
-            ),
-          ];
-          state = state.copyWith(discoveredPeers: updated);
-          _pushPeerLog('Discovered nearby peer: $name ($rssi dBm)');
-        }
-      } else if (type == 'raw_packet' && event['packet'] is String) {
-        unawaited(handleIncomingPeerPacket(event['packet'] as String));
-      }
-    });
-
-    _bleSub = bridge.bleFreezeEvents().listen((event) {
-      final type = event['event'] as String?;
-      if (type == 'freeze_command_received') {
-        final from = event['from'] as String? ?? 'Trusted Phone';
-        unawaited(triggerBleRemoteFreeze(fromDevice: from));
-      } else if (type == 'client_connected') {
-        state = state.copyWith(
-          bleServerMessage: 'Trusted phone connected — waiting for command',
-        );
-        _pushPeerLog('Trusted phone connected over Bluetooth');
-      } else if (type == 'client_disconnected') {
-        state = state.copyWith(
-          bleServerMessage: state.bleServerRunning
-              ? 'Ready for a trusted phone to connect'
-              : 'Off',
-        );
-        _pushPeerLog('Trusted phone disconnected');
-      } else if (type == 'server_error') {
-        final msg = event['message'] as String? ?? 'Bluetooth error';
-        state = state.copyWith(bleServerRunning: false, bleServerMessage: msg);
-        _pushPeerLog(msg);
-      }
-    });
   }
 
-  void _startLoop() {
+  void _startPipelineLoop() {
     _pipelineTimer?.cancel();
     _pipelineTimer = Timer.periodic(
       const Duration(milliseconds: 1400),
@@ -646,6 +552,99 @@ class AegisController extends StateNotifier<AegisState> {
         }
       },
     );
+  }
+
+  // --- Custom Freeze Timer Lifecycle (Fix 3) ---
+
+  void cancelFreezeTimer() {
+    _freezeCountdownTimer?.cancel();
+    _freezeCountdownTimer = null;
+    if (state.isFreezeTimerRunning) {
+      state = state.copyWith(isFreezeTimerRunning: false);
+    }
+  }
+
+  /// Cancels any previous countdown timer and starts a fresh one using the
+  /// currently saved [state.gracePeriodSeconds]. Triggers Emergency Freeze
+  /// immediately when the countdown hits 0.
+  void startOrRestartFreezeTimer() {
+    _freezeCountdownTimer?.cancel();
+    _freezeCountdownTimer = null;
+
+    final canRun = state.securityMode == SecurityMode.active &&
+        state.realTimeMonitoring &&
+        !state.emergencyLocked &&
+        !state.guestSession.isActive;
+
+    if (!canRun) {
+      state = state.copyWith(
+        freezeCountdownRemainingSeconds: state.gracePeriodSeconds,
+        isFreezeTimerRunning: false,
+      );
+      return;
+    }
+
+    final totalSeconds = state.gracePeriodSeconds.clamp(5, 3600);
+    state = state.copyWith(
+      freezeCountdownRemainingSeconds: totalSeconds,
+      isFreezeTimerRunning: true,
+    );
+
+    _freezeCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      final stillActive = state.securityMode == SecurityMode.active &&
+          state.realTimeMonitoring &&
+          !state.emergencyLocked &&
+          !state.guestSession.isActive;
+
+      if (!stillActive) {
+        timer.cancel();
+        _freezeCountdownTimer = null;
+        state = state.copyWith(isFreezeTimerRunning: false);
+        return;
+      }
+
+      final nextRemaining = state.freezeCountdownRemainingSeconds - 1;
+      if (nextRemaining <= 0) {
+        timer.cancel();
+        _freezeCountdownTimer = null;
+        unawaited(
+          _engageFreezeLock(
+            reason:
+                'Auto-freeze timer ended (${formatGraceDuration(state.gracePeriodSeconds)})',
+          ),
+        );
+      } else {
+        state = state.copyWith(
+          freezeCountdownRemainingSeconds: nextRemaining,
+          isFreezeTimerRunning: true,
+        );
+      }
+    });
+  }
+
+  /// Single authoritative transition into FROZEN state (`STEP_1_PIN`).
+  Future<void> _engageFreezeLock({required String reason}) async {
+    _freezeCountdownTimer?.cancel();
+    _freezeCountdownTimer = null;
+
+    unawaited(HapticFeedback.heavyImpact());
+    await bridge.setFlagSecure(true);
+
+    state = state.copyWith(
+      emergencyLocked: true,
+      emergencyFreezeReason: reason,
+      freezeUnlockStage: FreezeUnlockStage.step1Pin,
+      isFreezeTimerRunning: false,
+      freezeCountdownRemainingSeconds: 0,
+    );
+
+    await _syncNativeFreezeGuard();
+    _pushLog('PHONE FROZEN — $reason');
   }
 
   void _pushLog(String line) {
@@ -658,17 +657,7 @@ class AegisController extends StateNotifier<AegisState> {
     state = state.copyWith(pipelineLogs: updated);
   }
 
-  void _pushPeerLog(String line) {
-    final now = DateTime.now();
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    final ss = now.second.toString().padLeft(2, '0');
-    final entry = '[$hh:$mm:$ss] $line';
-    final updated = <String>[entry, ...state.peerLogs].take(20).toList();
-    state = state.copyWith(peerLogs: updated);
-  }
-
-  /// Executes one full live pass through Stages 2 → 8.
+  /// Executes one live pass through the 8-stage pipeline.
   Future<void> runImmediatePulse() async {
     pipeline.ingestSimulatedBurst(state.simulationScenario);
 
@@ -700,15 +689,12 @@ class AegisController extends StateNotifier<AegisState> {
         !state.guestSession.isActive;
 
     final reason = snapshot.snatchSpikeDetected
-        ? 'Sudden inertial snatch-and-run spike'
+        ? 'Sudden grab or shake detected'
         : 'Trust Score dropped below ${state.freezeThreshold.round()}';
 
     state = state.copyWith(
       latestSnapshot: snapshot,
       trustHistory: history,
-      emergencyLocked: shouldLock ? true : state.emergencyLocked,
-      emergencyFreezeReason:
-          shouldLock ? reason : state.emergencyFreezeReason,
       totalSamplesCollected: state.totalSamplesCollected +
           (state.simulationScenario == SimulationScenario.snatchAndRun
               ? 30
@@ -717,35 +703,34 @@ class AegisController extends StateNotifier<AegisState> {
       rejectedAdaptations: pipeline.adapter.rejectedTotal,
     );
 
-    if (shouldLock) {
-      unawaited(HapticFeedback.heavyImpact());
-      await bridge.setFlagSecure(true);
-      await _syncNativeFreezeGuard();
-      _pushLog(
-        'LOCK TRIGGERED — T_t=${snapshot.trustScore.toStringAsFixed(0)} < ${state.freezeThreshold.round()} ($reason)',
-      );
-      _broadcastStatusToPeers();
+    if (shouldLock && !state.emergencyLocked) {
+      await _engageFreezeLock(reason: reason);
     } else if (snapshot.graceTimerActive) {
       _pushLog(
-        'Grace countdown: ${snapshot.graceRemainingSeconds}s remaining (T_t=${snapshot.trustScore.toStringAsFixed(0)})',
+        'Low trust warning: freezing in ${snapshot.graceRemainingSeconds}s',
       );
     }
 
     unawaited(auditDb.recordTrustPoint(history.last, snapshot.tier.name));
   }
 
-  // --- Protection & Timing Customization ---
+  // --- Freeze Timing Settings (Profile 3-Dot Menu) ---
 
   Future<void> setGracePeriodSeconds(int seconds) async {
     final safe = seconds.clamp(5, 3600);
     pipeline.trustEngine.configure(gracePeriod: Duration(seconds: safe));
-    state = state.copyWith(gracePeriodSeconds: safe);
+    state = state.copyWith(
+      gracePeriodSeconds: safe,
+      freezeCountdownRemainingSeconds: safe,
+    );
     await _prefs?.setInt(AppConstants.prefGracePeriodSeconds, safe);
     await vault.saveFreezeTimingSettings(
       delaySeconds: safe,
       threshold: state.freezeThreshold,
     );
-    _pushLog('Freeze delay set to ${formatGraceDuration(safe)}');
+    // Immediately cancel any previous Timer and start a fresh one.
+    startOrRestartFreezeTimer();
+    _pushLog('Freeze timer updated to ${formatGraceDuration(safe)}');
   }
 
   Future<void> setFreezeThreshold(double threshold) async {
@@ -760,15 +745,175 @@ class AegisController extends StateNotifier<AegisState> {
       delaySeconds: state.gracePeriodSeconds,
       threshold: safe,
     );
-    _pushLog('Low trust score limit set to ${safe.round()}');
+    _pushLog('Low trust limit updated to ${safe.round()}');
   }
 
   static String formatGraceDuration(int seconds) {
-    if (seconds < 60) return '${seconds}s';
+    if (seconds < 60) return '$seconds sec';
     final mins = seconds ~/ 60;
     final rem = seconds % 60;
-    return rem == 0 ? '${mins}m' : '${mins}m ${rem}s';
+    return rem == 0 ? '$mins min' : '$mins min $rem sec';
   }
+
+  // --- Strict 2-Step Unlock State Machine (Fix 2) ---
+
+  void _startPinCooldown() {
+    _pinCooldownTimer?.cancel();
+    state = state.copyWith(
+      pinWrongAttempts: 0,
+      pinCooldownRemainingSeconds: AppConstants.pinCooldownSeconds,
+    );
+    _pinCooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final next = state.pinCooldownRemainingSeconds - 1;
+      if (next <= 0) {
+        timer.cancel();
+        _pinCooldownTimer = null;
+        state = state.copyWith(pinCooldownRemainingSeconds: 0);
+      } else {
+        state = state.copyWith(pinCooldownRemainingSeconds: next);
+      }
+    });
+  }
+
+  /// Step 1 of 2: Verifies Owner Master PIN ONLY.
+  /// - Does NOT unlock the phone by itself.
+  /// - Advances to `FreezeUnlockStage.step2Biometric` while keeping phone frozen.
+  /// - Starts a 30-second cooldown after 3 wrong attempts.
+  Future<bool> verifyMasterPinStep1(String pin) async {
+    if (state.isPinInCooldown) return false;
+
+    final valid = await verifyOwnerPin(pin);
+    if (!valid) {
+      final attempts = state.pinWrongAttempts + 1;
+      unawaited(HapticFeedback.vibrate());
+      if (attempts >= AppConstants.maxPinWrongAttempts) {
+        _startPinCooldown();
+      } else {
+        state = state.copyWith(pinWrongAttempts: attempts);
+      }
+      return false;
+    }
+
+    await HapticFeedback.mediumImpact();
+    state = state.copyWith(
+      pinWrongAttempts: 0,
+      pinCooldownRemainingSeconds: 0,
+      freezeUnlockStage: FreezeUnlockStage.step2Biometric,
+      emergencyLocked: true, // Stay frozen until Step 2 completes!
+    );
+    _pushLog('Step 1 passed (Master PIN) — waiting for Fingerprint / Face');
+    return true;
+  }
+
+  /// Verifies Emergency / Guest PIN so the user can open ONLY Emergency Apps.
+  Future<bool> verifyEmergencyPin(String pin) async {
+    if (state.isPinInCooldown) return false;
+    if (!state.hasGuestPin) return false;
+    final ok = await vault.verifyGuestPin(pin);
+    if (!ok) {
+      final attempts = state.pinWrongAttempts + 1;
+      if (attempts >= AppConstants.maxPinWrongAttempts) {
+        _startPinCooldown();
+      } else {
+        state = state.copyWith(pinWrongAttempts: attempts);
+      }
+    }
+    return ok;
+  }
+
+  /// Step 2 of 2: Verifies Fingerprint / Face via `local_auth`.
+  /// Strictly blocked until Step 1 (Master PIN) succeeds.
+  Future<BiometricCheckResult> verifyBiometricStep2() async {
+    if (state.emergencyLocked &&
+        state.freezeUnlockStage != FreezeUnlockStage.step2Biometric) {
+      return BiometricCheckResult.blockedPinRequired;
+    }
+
+    try {
+      final supported = await _localAuth.isDeviceSupported();
+      final canCheck = await _localAuth.canCheckBiometrics;
+      if (!supported || !canCheck) {
+        return BiometricCheckResult.unavailable;
+      }
+
+      final didAuth = await _localAuth.authenticate(
+        localizedReason:
+            'Step 2 of 2: Confirm with Fingerprint or Face to unlock',
+        options: const AuthenticationOptions(
+          biometricOnly: true,
+          stickyAuth: true,
+        ),
+      );
+      if (didAuth) {
+        await completeTwoStepUnlock(method: 'Master PIN + Fingerprint/Face');
+        return BiometricCheckResult.success;
+      }
+      return BiometricCheckResult.failed;
+    } catch (_) {
+      return BiometricCheckResult.unavailable;
+    }
+  }
+
+  /// Safe fallback ONLY when Step 1 passed AND phone has no biometric enrolled.
+  Future<void> unlockWithoutBiometricFallback() async {
+    if (state.freezeUnlockStage != FreezeUnlockStage.step2Biometric) return;
+    await completeTwoStepUnlock(
+      method: 'Master PIN (no biometric enrolled on phone)',
+    );
+  }
+
+  /// Completes unlock, restores Trust Score, and restarts the freeze timer.
+  Future<void> completeTwoStepUnlock({
+    String method = 'Master PIN + Fingerprint/Face',
+  }) async {
+    pipeline.corroborateOwnerUnlock(restoreScore: 95.0);
+    await bridge.setFlagSecure(false);
+    final now = DateTime.now();
+    final updatedSnapshot = PipelineSnapshot(
+      timestamp: now,
+      rawAuthenticityScore: 0.96,
+      trustScore: 95.0,
+      tier: TrustTier.high,
+      inferenceLatencyMs: state.latestSnapshot.inferenceLatencyMs,
+      usedTfliteModel: state.latestSnapshot.usedTfliteModel,
+      windowFillRatio: state.latestSnapshot.windowFillRatio,
+      samplingHz: AppConstants.nominalSamplingHz,
+      replayBufferCount: pipeline.adapter.replayBufferCount,
+      replayBufferCapacity: pipeline.adapter.capacity,
+      anchorVectorCount: pipeline.adapter.anchorCount,
+      acceptedForAdaptation: true,
+      adaptationGateReason: 'Unlocked via $method',
+      ramFootprintMb: state.latestSnapshot.ramFootprintMb,
+      estimatedBatteryPercentPerDay: 1.7,
+      activeAction: 'Phone protected quietly',
+      snatchSpikeDetected: false,
+      graceTimerActive: false,
+      graceRemainingSeconds: 0,
+      freezeThreshold: state.freezeThreshold,
+    );
+
+    state = state.copyWith(
+      emergencyLocked: false,
+      emergencyFreezeReason: 'Unusual Behavior Detected',
+      freezeUnlockStage: FreezeUnlockStage.unlocked,
+      pinWrongAttempts: 0,
+      pinCooldownRemainingSeconds: 0,
+      simulationScenario: SimulationScenario.normalOwner,
+      guestSession: const GuestSession.inactive(),
+      latestSnapshot: updatedSnapshot,
+    );
+
+    await _syncNativeFreezeGuard();
+    // Reset and restart custom freeze timer cleanly after unlock.
+    startOrRestartFreezeTimer();
+    _pushLog('Unlocked via $method — Trust restored to 95');
+  }
+
+  // --- Emergency Allowed Apps ---
 
   Future<void> toggleEmergencyAllowedPreset(String presetId, bool allowed) async {
     final updated = Set<String>.from(state.emergencyAllowedPresetIds);
@@ -781,7 +926,7 @@ class AegisController extends StateNotifier<AegisState> {
     state = state.copyWith(emergencyAllowedPresetIds: list);
     await _prefs?.setStringList(AppConstants.prefEmergencyAllowedApps, list);
     await _syncNativeFreezeGuard();
-    _pushLog('Emergency allowed apps updated (${list.length} presets)');
+    _pushLog('Emergency apps updated');
   }
 
   Future<void> toggleEmergencyPackage(String packageName, bool allowed) async {
@@ -796,63 +941,6 @@ class AegisController extends StateNotifier<AegisState> {
     await _prefs?.setStringList(AppConstants.prefCustomAllowedPackages, list);
     await _syncNativeFreezeGuard();
     _pushLog('Emergency apps updated');
-  }
-
-  Future<void> startOwnerBleServer() async {
-    final res = await bridge.startBleGattServer();
-    final ok = res['ok'] as bool? ?? false;
-    final msg = res['message'] as String? ??
-        (ok
-            ? 'Ready for a trusted phone to connect'
-            : 'Could not turn on Bluetooth receiver');
-    state = state.copyWith(bleServerRunning: ok, bleServerMessage: msg);
-    _pushPeerLog(msg);
-  }
-
-  Future<void> stopOwnerBleServer() async {
-    await bridge.stopBleGattServer();
-    state = state.copyWith(
-      bleServerRunning: false,
-      bleServerMessage: 'Off — turn on to let a trusted phone freeze this device',
-    );
-    _pushPeerLog('Bluetooth freeze receiver turned off');
-  }
-
-  /// Called immediately when Device 1's Kotlin GATT Server receives "FREEZE".
-  Future<void> triggerBleRemoteFreeze({
-    String fromDevice = 'Trusted Phone',
-  }) async {
-    final reason = 'Frozen remotely by $fromDevice over Bluetooth';
-    final freezeRes = pipeline.trustEngine.triggerRemoteFreeze(reason: reason);
-    await bridge.setFlagSecure(true);
-    unawaited(HapticFeedback.heavyImpact());
-    state = state.copyWith(
-      emergencyLocked: true,
-      emergencyFreezeReason: reason,
-      latestSnapshot: PipelineSnapshot(
-        timestamp: DateTime.now(),
-        rawAuthenticityScore: 0.05,
-        trustScore: freezeRes.trustScore,
-        tier: TrustTier.critical,
-        inferenceLatencyMs: state.latestSnapshot.inferenceLatencyMs,
-        usedTfliteModel: state.latestSnapshot.usedTfliteModel,
-        windowFillRatio: state.latestSnapshot.windowFillRatio,
-        samplingHz: freezeRes.samplingHz,
-        replayBufferCount: state.latestSnapshot.replayBufferCount,
-        replayBufferCapacity: state.latestSnapshot.replayBufferCapacity,
-        anchorVectorCount: state.latestSnapshot.anchorVectorCount,
-        acceptedForAdaptation: false,
-        adaptationGateReason: 'Frozen by Bluetooth remote command',
-        ramFootprintMb: state.latestSnapshot.ramFootprintMb,
-        estimatedBatteryPercentPerDay: 2.6,
-        activeAction: reason,
-        snatchSpikeDetected: false,
-        freezeThreshold: state.freezeThreshold,
-      ),
-    );
-    await _syncNativeFreezeGuard();
-    _pushPeerLog('Phone frozen remotely by $fromDevice');
-    _pushLog('Bluetooth Remote Freeze received — phone locked');
   }
 
   Future<void> refreshPermissions() async {
@@ -872,237 +960,7 @@ class AegisController extends StateNotifier<AegisState> {
     await bridge.openSystemPermissionScreen(type);
   }
 
-  // --- Offline Trusted-Device Pairing (BLE / Wi-Fi Direct) ---
-
-  Future<void> refreshRadioStatus() async {
-    final radio = await bridge.getRadioStatus();
-    state = state.copyWith(
-      radioStatus: RadioStatusSnapshot(
-        bluetoothSupported: radio['bluetoothSupported'] ?? false,
-        bluetoothEnabled: radio['bluetoothEnabled'] ?? false,
-        bluetoothPermissionsGranted: radio['bluetoothPermissions'] ?? false,
-        wifiEnabled: radio['wifiEnabled'] ?? false,
-      ),
-    );
-  }
-
-  Future<void> setPeerControlEnabled(bool enabled) async {
-    state = state.copyWith(peerControlEnabled: enabled);
-    await _prefs?.setBool(AppConstants.prefPeerControlEnabled, enabled);
-    if (enabled && !state.peerDemoMode) {
-      final deviceId =
-          await vault.getOrCreateLocalDeviceId(peerLink.localDeviceId);
-      await bridge.startPeerAdvertising(
-        deviceId: deviceId,
-        deviceName: state.userProfile?.fullName ?? 'AegisFlow Primary',
-      );
-      _pushPeerLog('Primary advertising enabled (BLE local UUID only)');
-    } else if (!enabled) {
-      await bridge.stopPeerAdvertising();
-      await bridge.stopPeerDiscovery();
-      state = state.copyWith(isPeerScanning: false);
-      _pushPeerLog('Offline Peer Link paused');
-    } else {
-      _pushPeerLog('Offline Peer Link enabled (Demo Mode)');
-    }
-  }
-
-  Future<void> setPeerDemoMode(bool demo) async {
-    state = state.copyWith(peerDemoMode: demo, discoveredPeers: const []);
-    await _prefs?.setBool(AppConstants.prefPeerDemoMode, demo);
-    _pushPeerLog(
-      demo
-          ? 'Live Demo / Simulation Mode enabled (single-phone review)'
-          : 'Live Hardware BLE Mode enabled',
-    );
-  }
-
-  Future<void> scanForNearbyPeers() async {
-    state = state.copyWith(isPeerScanning: true, discoveredPeers: const []);
-    if (state.peerDemoMode) {
-      await Future<void>.delayed(const Duration(milliseconds: 550));
-      final code = peerLink.generatePairingCode();
-      final demoPeers = [
-        DiscoveredPeerDevice(
-          deviceId: 'af_companion_01',
-          deviceName: 'Pixel Companion (Demo)',
-          rssi: -48,
-          pairingCode: code,
-        ),
-        DiscoveredPeerDevice(
-          deviceId: 'af_tablet_02',
-          deviceName: 'Work Tablet (Demo)',
-          rssi: -67,
-          pairingCode: peerLink.generatePairingCode(),
-        ),
-      ];
-      state = state.copyWith(isPeerScanning: false, discoveredPeers: demoPeers);
-      _pushPeerLog('Found ${demoPeers.length} nearby AegisFlow device(s)');
-      return;
-    }
-
-    await refreshRadioStatus();
-    if (!state.radioStatus.readyForOfflineLink) {
-      state = state.copyWith(isPeerScanning: false);
-      _pushPeerLog('Bluetooth/Wi-Fi disabled — enable manually in Settings');
-      return;
-    }
-    await bridge.startPeerDiscovery();
-    _pushPeerLog('Scanning local BLE band for AegisFlow UUID...');
-    await Future<void>.delayed(const Duration(seconds: 4));
-    await bridge.stopPeerDiscovery();
-    state = state.copyWith(isPeerScanning: false);
-  }
-
-  Future<PairedPeerDevice?> confirmPeerPairing({
-    required DiscoveredPeerDevice candidate,
-    required String enteredCode,
-  }) async {
-    final paired = peerLink.confirmPairing(
-      candidate: candidate,
-      userEnteredCode: enteredCode,
-    );
-    if (paired == null) {
-      _pushPeerLog('Pairing rejected — 6-digit confirmation code mismatch');
-      return null;
-    }
-    await vault.savePairedPeers(peerLink.pairedDevices);
-    peerLink.updatePeerStatus(
-      deviceId: paired.deviceId,
-      trustScore: state.latestSnapshot.trustScore.round(),
-      securityMode: state.securityMode.name,
-      isFrozen: state.emergencyLocked,
-    );
-    state = state.copyWith(
-      pairedPeers: peerLink.pairedDevices,
-      discoveredPeers: state.discoveredPeers
-          .where((p) => p.deviceId != candidate.deviceId)
-          .toList(),
-    );
-    _pushPeerLog('Paired ${paired.deviceName} with HMAC-SHA256 shared key');
-    return paired;
-  }
-
-  Future<void> unpairPeer(String deviceId) async {
-    peerLink.unpairDevice(deviceId);
-    await vault.savePairedPeers(peerLink.pairedDevices);
-    state = state.copyWith(pairedPeers: peerLink.pairedDevices);
-    _pushPeerLog('Unpaired device $deviceId and purged shared key');
-  }
-
-  Future<void> pingPeer(PairedPeerDevice peer) async {
-    final packet = peerLink.buildPing(sharedKeyBase64: peer.sharedKeyBase64);
-    await bridge.broadcastPeerPacket(jsonEncode(packet.toJson()));
-    if (state.peerDemoMode) {
-      peerLink.updatePeerStatus(
-        deviceId: peer.deviceId,
-        trustScore: state.latestSnapshot.trustScore.round(),
-        securityMode: state.securityMode.name,
-        isFrozen: state.emergencyLocked,
-      );
-      await vault.savePairedPeers(peerLink.pairedDevices);
-      state = state.copyWith(pairedPeers: peerLink.pairedDevices);
-      _pushPeerLog('CMD_PING → ${peer.deviceName} replied (STATUS_REPORT)');
-    } else {
-      _pushPeerLog('CMD_PING sent to ${peer.deviceName}');
-    }
-  }
-
-  /// Sends a signed `CMD_FREEZE` command to a paired device — in Demo Mode
-  /// also runs it straight through `handleIncomingPeerPacket` so the reviewer
-  /// sees the full HMAC verification + Emergency Freeze Lock live!
-  Future<void> sendFreezeCommandToPeer(PairedPeerDevice peer) async {
-    final packet = peerLink.buildFreezeCommand(
-      sharedKeyBase64: peer.sharedKeyBase64,
-      senderIdOverride: peer.deviceId,
-      reason: 'Emergency Freeze triggered by ${peer.deviceName}',
-    );
-    final raw = jsonEncode(packet.toJson());
-    await bridge.broadcastPeerPacket(raw);
-    _pushPeerLog('Signed CMD_FREEZE dispatched (HMAC-SHA256 verified)');
-    if (state.peerDemoMode) {
-      await handleIncomingPeerPacket(raw);
-    }
-  }
-
-  /// Verifies and processes an incoming peer control packet (`STATUS_REPORT`,
-  /// `CMD_PING`, or `CMD_FREEZE`). Rejects unsigned, tampered, or unknown senders.
-  Future<PeerPacketVerificationResult> handleIncomingPeerPacket(
-    String rawJson,
-  ) async {
-    final result = peerLink.verifyIncomingJson(rawJson);
-    if (!result.accepted || result.packet == null) {
-      _pushPeerLog('BLOCKED packet: ${result.reason}');
-      return result;
-    }
-
-    final packet = result.packet!;
-    switch (packet.type) {
-      case PeerPacketType.statusReport:
-        peerLink.updatePeerStatus(
-          deviceId: packet.senderId,
-          trustScore: (packet.payload['trustScore'] as num?)?.toInt() ?? 0,
-          securityMode:
-              packet.payload['securityMode'] as String? ?? 'active',
-          isFrozen: packet.payload['isFrozen'] as bool? ?? false,
-        );
-        state = state.copyWith(pairedPeers: peerLink.pairedDevices);
-        _pushPeerLog('STATUS_REPORT updated from ${packet.senderId}');
-      case PeerPacketType.cmdPing:
-        _broadcastStatusToPeers();
-        _pushPeerLog('CMD_PING verified — replied with STATUS_REPORT');
-      case PeerPacketType.cmdFreeze:
-        final reason = packet.payload['reason'] as String? ??
-            'Remote Trusted Device Freeze Command';
-        final freezeRes =
-            pipeline.trustEngine.triggerRemoteFreeze(reason: reason);
-        await bridge.setFlagSecure(true);
-        unawaited(HapticFeedback.heavyImpact());
-        state = state.copyWith(
-          emergencyLocked: true,
-          emergencyFreezeReason: reason,
-          latestSnapshot: PipelineSnapshot(
-            timestamp: DateTime.now(),
-            rawAuthenticityScore: 0.05,
-            trustScore: freezeRes.trustScore,
-            tier: TrustTier.critical,
-            inferenceLatencyMs: state.latestSnapshot.inferenceLatencyMs,
-            usedTfliteModel: state.latestSnapshot.usedTfliteModel,
-            windowFillRatio: state.latestSnapshot.windowFillRatio,
-            samplingHz: freezeRes.samplingHz,
-            replayBufferCount: state.latestSnapshot.replayBufferCount,
-            replayBufferCapacity: state.latestSnapshot.replayBufferCapacity,
-            anchorVectorCount: state.latestSnapshot.anchorVectorCount,
-            acceptedForAdaptation: false,
-            adaptationGateReason: 'Blocked: Remote Freeze Lock Active',
-            ramFootprintMb: state.latestSnapshot.ramFootprintMb,
-            estimatedBatteryPercentPerDay: 2.6,
-            activeAction: reason,
-            snatchSpikeDetected: false,
-            freezeThreshold: state.freezeThreshold,
-          ),
-        );
-        await _syncNativeFreezeGuard();
-        _pushPeerLog('CMD_FREEZE EXECUTED — Emergency Lock engaged!');
-        _pushLog('REMOTE FREEZE — Verified peer command locked device');
-    }
-    return result;
-  }
-
-  void _broadcastStatusToPeers() {
-    if (!state.peerControlEnabled || peerLink.pairedDevices.isEmpty) return;
-    for (final peer in peerLink.pairedDevices) {
-      final status = peerLink.buildStatusReport(
-        sharedKeyBase64: peer.sharedKeyBase64,
-        trustScore: state.latestSnapshot.trustScore.round(),
-        securityMode: state.securityMode.name,
-        isFrozen: state.emergencyLocked,
-      );
-      unawaited(bridge.broadcastPeerPacket(jsonEncode(status.toJson())));
-    }
-  }
-
-  // --- Screen actions ---
+  // --- Account, PINs & Mode Actions ---
 
   Future<void> registerUser({
     required String fullName,
@@ -1119,7 +977,7 @@ class AegisController extends StateNotifier<AegisState> {
     await vault.saveUserProfile(profile);
     await vault.saveAccountPassword(password);
     state = state.copyWith(userProfile: profile, isLoggedIn: true);
-    _pushLog('Account registered locally in AES-256 encrypted vault');
+    _pushLog('Account saved safely on this phone');
   }
 
   Future<bool> loginWithPassword(String email, String password) async {
@@ -1157,13 +1015,13 @@ class AegisController extends StateNotifier<AegisState> {
     await vault.saveOwnerPin(pin);
     pipeline.corroborateOwnerUnlock();
     state = state.copyWith(hasOwnerPin: true);
-    _pushLog('Owner PIN hashed (salted PBKDF2-HMAC-SHA256) in Keystore');
+    _pushLog('Owner PIN saved securely');
   }
 
   Future<void> setGuestPin(String pin) async {
     await vault.saveGuestPin(pin);
     state = state.copyWith(hasGuestPin: true);
-    _pushLog('Restricted Guest PIN configured separately from Owner profile');
+    _pushLog('Emergency / Guest PIN saved securely');
   }
 
   Future<bool> verifyOwnerPin(String pin) async {
@@ -1201,21 +1059,21 @@ class AegisController extends StateNotifier<AegisState> {
           ? 12
           : (state.selectedDuration.days * 0.4).round().clamp(1, 30),
     );
+    cancelFreezeTimer();
     unawaited(_syncNativeFreezeGuard());
-    _pushLog(
-      'Learning Mode started (${state.selectedDuration.days}-day baseline)',
-    );
+    _pushLog('Learning Mode started');
   }
 
   void setSecurityMode(SecurityMode mode) {
     state = state.copyWith(securityMode: mode);
     unawaited(_syncNativeFreezeGuard());
-    _broadcastStatusToPeers();
-    _pushLog(
-      mode == SecurityMode.active
-          ? 'Global Mode → Active Security (auto-lock armed)'
-          : 'Global Mode → Learning Mode (baseline refinement, no locking)',
-    );
+    if (mode == SecurityMode.active) {
+      startOrRestartFreezeTimer();
+      _pushLog('Active Security Mode ON — freeze timer active');
+    } else {
+      cancelFreezeTimer();
+      _pushLog('Learning Mode ON — auto-freeze paused');
+    }
   }
 
   void toggleRealTimeMonitoring(bool enabled) {
@@ -1224,10 +1082,12 @@ class AegisController extends StateNotifier<AegisState> {
       unawaited(bridge.startForegroundMonitor(
         samplingHz: state.latestSnapshot.samplingHz,
       ));
-      _pushLog('Real-time continuous monitor resumed');
+      startOrRestartFreezeTimer();
+      _pushLog('Protection turned ON');
     } else {
       unawaited(bridge.stopForegroundMonitor());
-      _pushLog('Real-time continuous monitor paused');
+      cancelFreezeTimer();
+      _pushLog('Protection paused');
     }
   }
 
@@ -1238,9 +1098,7 @@ class AegisController extends StateNotifier<AegisState> {
 
   void toggleGeoAnomalyAlert(bool enabled) {
     state = state.copyWith(geoAnomalyAlertEnabled: enabled);
-    _pushLog(
-      'Coarse Geo-Anomaly Alert ${enabled ? 'enabled (no raw GPS stored)' : 'disabled'}',
-    );
+    _pushLog('Routine alert ${enabled ? 'enabled' : 'disabled'}');
   }
 
   void toggleDarkMode() {
@@ -1258,7 +1116,7 @@ class AegisController extends StateNotifier<AegisState> {
 
   Future<void> setSimulationScenario(SimulationScenario scenario) async {
     state = state.copyWith(simulationScenario: scenario);
-    _pushLog('Simulator scenario → ${scenario.name}');
+    _pushLog('Simulator: ${scenario.name}');
     unawaited(HapticFeedback.mediumImpact());
     await runImmediatePulse();
     if (scenario != SimulationScenario.normalOwner && !state.emergencyLocked) {
@@ -1266,77 +1124,15 @@ class AegisController extends StateNotifier<AegisState> {
     }
   }
 
-  Future<bool> authenticateWithBiometrics({bool autoUnlock = true}) async {
-    try {
-      final supported = await _localAuth.isDeviceSupported();
-      final canCheck = await _localAuth.canCheckBiometrics;
-      if (!supported || !canCheck) {
-        if (autoUnlock) {
-          await unlockAsOwner(method: 'Simulated Hardware Biometric');
-        }
-        return true;
-      }
-      final didAuth = await _localAuth.authenticate(
-        localizedReason: 'Verify owner identity to lift AegisFlow freeze',
-        options: const AuthenticationOptions(
-          biometricOnly: false,
-          stickyAuth: true,
-        ),
-      );
-      if (didAuth && autoUnlock) {
-        await unlockAsOwner(method: 'Biometric (TEE)');
-      }
-      return didAuth;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<void> unlockAsOwner({String method = 'Owner PIN + Biometric'}) async {
-    pipeline.corroborateOwnerUnlock(restoreScore: 95.0);
-    await bridge.setFlagSecure(false);
-    final now = DateTime.now();
-    final updatedSnapshot = PipelineSnapshot(
-      timestamp: now,
-      rawAuthenticityScore: 0.96,
-      trustScore: 95.0,
-      tier: TrustTier.high,
-      inferenceLatencyMs: state.latestSnapshot.inferenceLatencyMs,
-      usedTfliteModel: state.latestSnapshot.usedTfliteModel,
-      windowFillRatio: state.latestSnapshot.windowFillRatio,
-      samplingHz: AppConstants.nominalSamplingHz,
-      replayBufferCount: pipeline.adapter.replayBufferCount,
-      replayBufferCapacity: pipeline.adapter.capacity,
-      anchorVectorCount: pipeline.adapter.anchorCount,
-      acceptedForAdaptation: true,
-      adaptationGateReason: 'Owner corroborated via $method',
-      ramFootprintMb: state.latestSnapshot.ramFootprintMb,
-      estimatedBatteryPercentPerDay: 1.7,
-      activeAction: 'Silent Continuous Verification',
-      snatchSpikeDetected: false,
-      graceTimerActive: false,
-      graceRemainingSeconds: 0,
-      freezeThreshold: state.freezeThreshold,
-    );
-    state = state.copyWith(
-      emergencyLocked: false,
-      emergencyFreezeReason: 'Unusual Behavior Detected',
-      simulationScenario: SimulationScenario.normalOwner,
-      guestSession: const GuestSession.inactive(),
-      latestSnapshot: updatedSnapshot,
-    );
-    await _syncNativeFreezeGuard();
-    _broadcastStatusToPeers();
-    _pushLog('Owner verified via $method — Trust restored to 95');
-  }
-
   Future<void> startGuestSession({
     required int durationMinutes,
     required bool restrictSensitiveApps,
   }) async {
     await bridge.setFlagSecure(false);
+    cancelFreezeTimer();
     state = state.copyWith(
       emergencyLocked: false,
+      freezeUnlockStage: FreezeUnlockStage.unlocked,
       guestSession: GuestSession(
         isActive: true,
         durationMinutes: durationMinutes,
@@ -1345,14 +1141,13 @@ class AegisController extends StateNotifier<AegisState> {
       ),
     );
     await _syncNativeFreezeGuard();
-    _pushLog(
-      'Guest Mode active (${durationMinutes}m, restricted=$restrictSensitiveApps) — Owner profile shielded',
-    );
+    _pushLog('Guest Mode active (${durationMinutes}m)');
   }
 
   void endGuestSession() {
     state = state.copyWith(guestSession: const GuestSession.inactive());
-    _pushLog('Guest Mode ended — Owner continuous guard resumed');
+    startOrRestartFreezeTimer();
+    _pushLog('Guest Mode ended — protection resumed');
   }
 
   void feedLiveTouchKinematics(TouchKinematicsSample sample) {
@@ -1371,9 +1166,7 @@ class AegisController extends StateNotifier<AegisState> {
 
   void triggerIdleCalibration() {
     pipeline.adapter.runIdleCalibration(pipeline.normalizer);
-    _pushLog(
-      'Zero-Drift calibration updated (${pipeline.adapter.anchorCount} anchors + ${pipeline.adapter.replayBufferCount} FIFO exemplars)',
-    );
+    _pushLog('Safety pattern refreshed');
   }
 
   Future<void> resetBehavioralBaseline() async {
@@ -1385,45 +1178,47 @@ class AegisController extends StateNotifier<AegisState> {
       totalSamplesCollected: 216,
       simulationScenario: SimulationScenario.normalOwner,
     );
-    _pushLog('Behavioral baseline reset & re-enrolled locally');
+    _pushLog('Learning data reset');
   }
 
   void addTrustedContact(TrustedContact contact) {
     final updated = [...state.trustedContacts, contact];
     state = state.copyWith(trustedContacts: updated);
     unawaited(vault.saveTrustedContacts(updated));
-    _pushLog('Trusted contact added locally');
+    _pushLog('Trusted contact added');
   }
 
   String exportAnonymizedSummary() {
-    return 'AegisFlow On-Device Summary\n'
-        '---------------------------\n'
+    return 'AegisFlow Summary\n'
+        '-----------------\n'
         'Mode: ${state.securityMode.name.toUpperCase()}\n'
         'Trust Score: ${state.latestSnapshot.trustScore.toStringAsFixed(1)} / 100\n'
-        'Freeze Trigger Score: ${state.freezeThreshold.round()}\n'
-        'Grace-Period Timer: ${formatGraceDuration(state.gracePeriodSeconds)}\n'
-        'Paired Trusted Devices: ${state.pairedPeers.length}\n'
-        'Samples Processed: ${state.totalSamplesCollected}\n'
-        'Anchor Vectors: ${pipeline.adapter.anchorCount}\n'
-        'FIFO Replay Buffer: ${pipeline.adapter.replayBufferCount}/${pipeline.adapter.capacity}\n'
-        'Accepted Adaptations: ${state.acceptedAdaptations}\n'
-        'Rejected (Poison-Blocked): ${state.rejectedAdaptations}\n'
-        'Raw Content Stored: NONE (Content-Blind)\n'
-        'Cloud Calls: 0 (100% Offline)';
+        'Low Trust Limit: ${state.freezeThreshold.round()}\n'
+        'Freeze Timer: ${formatGraceDuration(state.gracePeriodSeconds)}\n'
+        'Timer Status: ${state.isFreezeTimerRunning ? 'Active (${state.freezeCountdownRemainingSeconds}s left)' : 'Paused'}\n'
+        'Samples Learned: ${state.totalSamplesCollected}\n'
+        'Saved Messages / Text: NONE\n'
+        'Internet Access: NONE (100% Offline)';
   }
 
   Future<void> deleteAllData() async {
+    cancelFreezeTimer();
+    _pinCooldownTimer?.cancel();
     await vault.wipeAll();
     await auditDb.purgeAll();
     await _prefs?.clear();
-    peerLink.loadPairedDevices(const []);
     await pipeline.resetBaseline();
     state = _initialState().copyWith(initialized: true);
     await _syncNativeFreezeGuard();
   }
 
   void logout() {
-    state = state.copyWith(isLoggedIn: false, emergencyLocked: false);
+    cancelFreezeTimer();
+    state = state.copyWith(
+      isLoggedIn: false,
+      emergencyLocked: false,
+      freezeUnlockStage: FreezeUnlockStage.unlocked,
+    );
     unawaited(_syncNativeFreezeGuard());
   }
 
@@ -1432,17 +1227,16 @@ class AegisController extends StateNotifier<AegisState> {
       flagSecureActive: bridge.isFlagSecureEnabled,
     );
     await refreshPermissions();
-    await refreshRadioStatus();
     state = state.copyWith(integrityReport: report);
   }
 
   @override
   void dispose() {
     _pipelineTimer?.cancel();
+    _freezeCountdownTimer?.cancel();
+    _pinCooldownTimer?.cancel();
     unawaited(_sensorSub?.cancel());
     unawaited(_touchSub?.cancel());
-    unawaited(_peerSub?.cancel());
-    unawaited(_bleSub?.cancel());
     super.dispose();
   }
 }
