@@ -25,9 +25,9 @@ class UserProfile {
       };
 
   factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
-        fullName: json['fullName'] as String? ?? 'Alex Morgan',
-        email: json['email'] as String? ?? 'alex.morgan@local.device',
-        phone: json['phone'] as String? ?? '+1 555-0192',
+        fullName: json['fullName'] as String? ?? '',
+        email: json['email'] as String? ?? '',
+        phone: json['phone'] as String? ?? '',
         createdAtIso:
             json['createdAtIso'] as String? ?? DateTime.now().toIso8601String(),
         isVerified: json['isVerified'] as bool? ?? true,

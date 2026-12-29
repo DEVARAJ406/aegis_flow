@@ -255,7 +255,9 @@ class SettingsScreen extends ConsumerWidget {
                               children: [
                                 Flexible(
                                   child: Text(
-                                    user?.fullName ?? 'Owner',
+                                    user?.fullName.isNotEmpty == true
+                                        ? user!.fullName
+                                        : 'Owner',
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontSize: 17,
@@ -270,7 +272,9 @@ class SettingsScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              user?.email ?? 'owner@aegisflow.local',
+                              user?.email.isNotEmpty == true
+                                  ? user!.email
+                                  : 'No account set up yet',
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 12,
@@ -307,7 +311,9 @@ class SettingsScreen extends ConsumerWidget {
                           color: AppColors.trustBlue),
                       title: const Text('Account Details',
                           style: TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text(user?.phone ?? 'Stored on this phone'),
+                      subtitle: Text(user?.phone.isNotEmpty == true
+                          ? user!.phone
+                          : 'Stored on this phone'),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => _showInfoDialog(
                         context,

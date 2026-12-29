@@ -393,20 +393,7 @@ class AegisController extends StateNotifier<AegisState> {
           timestamp: now.subtract(Duration(days: 6 - i)),
         ),
       ),
-      trustedContacts: const [
-        TrustedContact(
-          id: 'tc_1',
-          name: 'Priya Sharma',
-          relation: 'Emergency Contact',
-          phone: '+1 555-0148',
-        ),
-        TrustedContact(
-          id: 'tc_2',
-          name: 'IT Security Desk',
-          relation: 'Work Support',
-          phone: '+1 555-0199',
-        ),
-      ],
+      trustedContacts: const [],
       integrityReport: null,
       darkMode: false,
       totalSamplesCollected: 5440,
@@ -464,16 +451,10 @@ class AegisController extends StateNotifier<AegisState> {
 
     state = state.copyWith(
       initialized: true,
-      userProfile: savedProfile ??
-          UserProfile(
-            fullName: 'Ramya V',
-            email: 'ramya@aegisflow.local',
-            phone: '+91 98400 00123',
-            createdAtIso: DateTime.now().toIso8601String(),
-          ),
+      userProfile: savedProfile,
+      isLoggedIn: savedProfile != null,
       hasOwnerPin: hasPin,
-      trustedContacts:
-          savedContacts.isNotEmpty ? savedContacts : state.trustedContacts,
+      trustedContacts: savedContacts,
       integrityReport: integrity,
       gracePeriodSeconds: savedGrace,
       freezeCountdownRemainingSeconds: savedGrace,
@@ -983,14 +964,10 @@ class AegisController extends StateNotifier<AegisState> {
   Future<bool> loginWithPassword(String email, String password) async {
     final saved = await vault.loadUserProfile();
     if (saved == null) {
-      final demo = UserProfile(
-        fullName: email.split('@').first,
-        email: email.trim(),
-        phone: '+91 98400 00123',
-        createdAtIso: DateTime.now().toIso8601String(),
-      );
-      state = state.copyWith(userProfile: demo, isLoggedIn: true);
-      return true;
+      return false;
+    }
+    if (saved.email.toLowerCase() != email.trim().toLowerCase()) {
+      return false;
     }
     final valid = await vault.verifyAccountPassword(password);
     if (valid) {

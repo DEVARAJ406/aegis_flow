@@ -52,7 +52,22 @@ class MainActivity : FlutterFragmentActivity() {
                     val frozen = call.argument<Boolean>("isFrozen") ?: false
                     val activeMode = call.argument<Boolean>("isActiveMode") ?: true
                     val allowed = call.argument<List<String>>("allowedPackages")
-                    AppFreezeGuardState.update(frozen, activeMode, allowed)
+                    AppFreezeGuardState.update(this, frozen, activeMode, allowed)
+                    // Keep persistent 500ms UsageStats watcher running while active mode is ON.
+                    if (activeMode) {
+                        try {
+                            val intent = Intent(this, AegisFlowSensorService::class.java).apply {
+                                putExtra(AegisFlowSensorService.EXTRA_SAMPLING_HZ, 30)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startForegroundService(intent)
+                            } else {
+                                startService(intent)
+                            }
+                        } catch (_: Throwable) {
+                            // Safe guard against background FGS restrictions on Android 12+.
+                        }
+                    }
                     result.success(true)
                 }
 

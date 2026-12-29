@@ -4,6 +4,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.Sensor
@@ -11,16 +13,21 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
 /**
- * Low-power foreground service sampling tri-axial accelerometer & gyroscope
- * vectors (25-50 Hz) for grip angle, posture, micro-tremor, and snatch-spike
- * detection — strictly offline with zero GPS or audio/video access.
+ * Persistent foreground service combining:
+ * 1. Low-power tri-axial accelerometer & gyroscope sampling (25-50 Hz).
+ * 2. 500ms `UsageStatsManager` foreground-app watcher enforcing the
+ *    system-wide Emergency Freeze overlay on every non-whitelisted app.
+ *
+ * Strictly offline with zero INTERNET, GPS, or text access.
  */
 class AegisFlowSensorService : Service(), SensorEventListener {
 
@@ -29,17 +36,108 @@ class AegisFlowSensorService : Service(), SensorEventListener {
     private var gyroValues = FloatArray(3)
     private var samplingHz: Int = 30
 
+    private val watcherHandler = Handler(Looper.getMainLooper())
+    private var lastForegroundPkg: String? = null
+    private var lastLockLaunchMs: Long = 0L
+
+    private val foregroundWatcherRunnable = object : Runnable {
+        override fun run() {
+            checkForegroundAppAndBlockIfFrozen()
+            watcherHandler.postDelayed(this, POLL_INTERVAL_MS)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        AppFreezeGuardState.ensureLoaded(this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         createNotificationChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        AppFreezeGuardState.ensureLoaded(this)
         samplingHz = intent?.getIntExtra(EXTRA_SAMPLING_HZ, 30)?.coerceIn(20, 50) ?: 30
         startForeground(NOTIFICATION_ID, buildNotification())
         registerSensors(samplingHz)
+
+        // Restart 500ms UsageStats foreground app watcher cleanly.
+        watcherHandler.removeCallbacks(foregroundWatcherRunnable)
+        watcherHandler.post(foregroundWatcherRunnable)
+
         return START_STICKY
+    }
+
+    private fun checkForegroundAppAndBlockIfFrozen() {
+        AppFreezeGuardState.ensureLoaded(this)
+
+        if (!AppFreezeGuardState.isActiveMode || !AppFreezeGuardState.isFrozen) {
+            AppFreezeOverlayManager.hide()
+            return
+        }
+
+        val currentPkg = detectForegroundPackage() ?: lastForegroundPkg ?: return
+        lastForegroundPkg = currentPkg
+
+        // Always allow AegisFlow itself and user-whitelisted Emergency Apps.
+        if (currentPkg.startsWith("com.aegisflow.") ||
+            AppFreezeGuardState.isPackageAllowed(currentPkg) ||
+            currentPkg == "com.android.systemui"
+        ) {
+            AppFreezeOverlayManager.hide()
+            return
+        }
+
+        // Non-whitelisted app while frozen -> show un-dismissible system overlay!
+        if (AppFreezeOverlayManager.canDrawOverlay(this)) {
+            AppFreezeOverlayManager.show(this, currentPkg)
+        }
+
+        // Also bring AegisFlow lock screen forward cleanly (debounced).
+        val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - lastLockLaunchMs >= 1500L) {
+            lastLockLaunchMs = nowMs
+            AppFreezeOverlayManager.launchAegisLockScreen(this)
+        }
+    }
+
+    private fun detectForegroundPackage(): String? {
+        return try {
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+                ?: return null
+            val endTime = System.currentTimeMillis()
+            val beginTime = endTime - 10_000L
+
+            // Prefer UsageEvents (accurate on Android 10+).
+            val events = usm.queryEvents(beginTime, endTime)
+            val event = UsageEvents.Event()
+            var latestPkg: String? = null
+            var latestTs = 0L
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                val isForegroundEvent =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
+                    } else {
+                        @Suppress("DEPRECATION")
+                        event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                    }
+                if (isForegroundEvent && event.timeStamp >= latestTs) {
+                    latestTs = event.timeStamp
+                    latestPkg = event.packageName
+                }
+            }
+            if (!latestPkg.isNullOrBlank()) return latestPkg
+
+            // Fallback to recent UsageStats snapshot.
+            val stats = usm.queryUsageStats(
+                UsageStatsManager.INTERVAL_DAILY,
+                endTime - 60_000L,
+                endTime
+            )
+            stats?.maxByOrNull { it.lastTimeUsed }?.packageName
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun registerSensors(hz: Int) {
@@ -87,7 +185,9 @@ class AegisFlowSensorService : Service(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onDestroy() {
+        watcherHandler.removeCallbacks(foregroundWatcherRunnable)
         sensorManager?.unregisterListener(this)
+        AppFreezeOverlayManager.hide()
         super.onDestroy()
     }
 
@@ -100,7 +200,7 @@ class AegisFlowSensorService : Service(), SensorEventListener {
                 "AegisFlow Continuous Guard",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Silent on-device behavioral verification status."
+                description = "Silent on-device protection status."
                 setShowBadge(false)
             }
             val nm = getSystemService(NotificationManager::class.java)
@@ -111,7 +211,7 @@ class AegisFlowSensorService : Service(), SensorEventListener {
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("AegisFlow Protected")
-            .setContentText("On-device continuous verification active ($samplingHz Hz)")
+            .setContentText("Watching for unsafe activity on-device")
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -121,6 +221,7 @@ class AegisFlowSensorService : Service(), SensorEventListener {
         const val CHANNEL_ID = "aegisflow_monitor_channel"
         const val NOTIFICATION_ID = 4401
         const val EXTRA_SAMPLING_HZ = "samplingHz"
+        const val POLL_INTERVAL_MS = 500L
     }
 }
 
