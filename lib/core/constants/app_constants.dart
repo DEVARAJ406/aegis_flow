@@ -94,4 +94,5 @@ class AppConstants {
   static const String keyLocalDeviceId = 'af_local_device_id';
   static const String keyFreezeTimingSeconds = 'af_freeze_timing_sec_enc';
   static const String keyFreezeThresholdEnc = 'af_freeze_threshold_enc';
+  static const String keyRegistrationComplete = 'af_registration_complete_enc';
 }

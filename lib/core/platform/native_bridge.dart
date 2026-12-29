@@ -42,8 +42,9 @@ class NativeBridge {
   }
 
   /// Synchronizes the Emergency Freeze all-app guard with Kotlin's
-  /// `AegisFlowAccessibilityService` (keeps zero UI content access).
+  /// `SharedPreferences` synchronously (`commit()`).
   Future<bool> syncFreezeGuardState({
+    required bool isRegistrationComplete,
     required bool isFrozen,
     required bool isActiveMode,
     required List<String> allowedPackages,
@@ -52,6 +53,7 @@ class NativeBridge {
       final result = await _method.invokeMethod<bool>(
         'syncFreezeGuardState',
         {
+          'isRegistrationComplete': isRegistrationComplete,
           'isFrozen': isFrozen,
           'isActiveMode': isActiveMode,
           'allowedPackages': allowedPackages,

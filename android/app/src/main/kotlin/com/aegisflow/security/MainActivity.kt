@@ -49,12 +49,19 @@ class MainActivity : FlutterFragmentActivity() {
                 }
 
                 "syncFreezeGuardState" -> {
+                    val regComplete = call.argument<Boolean>("isRegistrationComplete") ?: false
                     val frozen = call.argument<Boolean>("isFrozen") ?: false
-                    val activeMode = call.argument<Boolean>("isActiveMode") ?: true
+                    val activeMode = call.argument<Boolean>("isActiveMode") ?: false
                     val allowed = call.argument<List<String>>("allowedPackages")
-                    AppFreezeGuardState.update(this, frozen, activeMode, allowed)
-                    // Keep persistent 500ms UsageStats watcher running while active mode is ON.
-                    if (activeMode) {
+                    AppFreezeGuardState.update(
+                        this,
+                        regComplete,
+                        frozen,
+                        activeMode,
+                        allowed
+                    )
+                    // Start persistent 350ms UsageStats watcher ONLY when setup is done AND protection is ON.
+                    if (regComplete && activeMode) {
                         try {
                             val intent = Intent(this, AegisFlowSensorService::class.java).apply {
                                 putExtra(AegisFlowSensorService.EXTRA_SAMPLING_HZ, 30)
@@ -66,6 +73,15 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         } catch (_: Throwable) {
                             // Safe guard against background FGS restrictions on Android 12+.
+                        }
+                    } else {
+                        AppFreezeOverlayManager.hide()
+                        if (!regComplete) {
+                            try {
+                                stopService(Intent(this, AegisFlowSensorService::class.java))
+                            } catch (_: Throwable) {
+                                // Safe guard if service is not running.
+                            }
                         }
                     }
                     result.success(true)

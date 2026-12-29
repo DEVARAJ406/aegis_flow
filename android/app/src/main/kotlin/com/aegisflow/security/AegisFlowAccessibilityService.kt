@@ -2,6 +2,8 @@ package com.aegisflow.security
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 
@@ -9,11 +11,9 @@ import android.view.accessibility.AccessibilityEvent
  * Privacy-by-Design event-boundary numerical timing stripper + instant
  * Emergency All-App Freeze Guard.
  *
- * Strictly enforces Content Blindness:
- * - android:canRetrieveWindowContent="false" in XML config.
- * - NEVER reads event.text, event.contentDescription, password flags, or UI trees.
- * - When FROZEN, intercepts every non-whitelisted foreground app immediately
- *   and draws the un-dismissible system overlay (or relaunches AegisFlow).
+ * Strictly enforces Content Blindness (`canRetrieveWindowContent="false"`).
+ * Only blocks apps when ALL THREE are true:
+ *   isRegistrationComplete == true && protectionEnabled == true && isFrozen == true
  */
 class AegisFlowAccessibilityService : AccessibilityService() {
 
@@ -58,9 +58,7 @@ class AegisFlowAccessibilityService : AccessibilityService() {
                     )
                 )
             }
-            else -> {
-                // Ignore all other event types.
-            }
+            else -> Unit
         }
     }
 
@@ -68,34 +66,29 @@ class AegisFlowAccessibilityService : AccessibilityService() {
         if (pkg.isNullOrBlank()) return
         AppFreezeGuardState.ensureLoaded(this)
 
-        // Allow our own app or whitelisted Emergency Apps -> hide overlay.
-        if (AppFreezeGuardState.isPackageAllowed(pkg) || pkg.startsWith("com.aegisflow.")) {
+        // Never block during registration/setup or when unfrozen.
+        if (!AppFreezeGuardState.shouldBlockApps()) {
             AppFreezeOverlayManager.hide()
             return
         }
 
-        if (!AppFreezeGuardState.isActiveMode || !AppFreezeGuardState.isFrozen) {
+        // Always allow AegisFlow itself, whitelisted Emergency Apps, Home Launcher & System UI.
+        if (AppFreezeGuardState.isAlwaysAllowed(this, pkg)) {
             AppFreezeOverlayManager.hide()
             return
         }
 
-        // Ignore transient Android System UI popups (status bar / permission dialogs).
-        if (pkg == "com.android.systemui") return
-
-        // Show system overlay immediately over the blocked app.
+        // Blocked user app detected while frozen -> cover screen immediately.
         if (AppFreezeOverlayManager.canDrawOverlay(this)) {
             AppFreezeOverlayManager.show(this, pkg)
         }
 
-        // Also relaunch AegisFlow lock screen cleanly (debounced to avoid flicker).
         if (nowMs - lastRedirectTsMs < 450L) return
         lastRedirectTsMs = nowMs
         AppFreezeOverlayManager.launchAegisLockScreen(this)
     }
 
-    override fun onInterrupt() {
-        // Nothing sensitive held in memory.
-    }
+    override fun onInterrupt() = Unit
 
     companion object {
         const val EXTRA_FORCE_LOCK_SCREEN = "aegisflow_force_lock_screen"
@@ -103,27 +96,34 @@ class AegisFlowAccessibilityService : AccessibilityService() {
 }
 
 /**
- * Thread-safe + locally persisted Emergency Freeze Guard state.
- * Persists strictly in MODE_PRIVATE SharedPreferences (excluded from cloud backup)
- * so background services keep enforcing freeze state even after process restart.
+ * Single source of truth in device-local MODE_PRIVATE SharedPreferences
+ * (excluded from Google Drive backup / device transfer).
+ * Uses synchronous `commit()` so background services see updates immediately.
  */
 object AppFreezeGuardState {
     private const val PREFS_NAME = "aegisflow_guard_prefs"
+    private const val KEY_REG_COMPLETE = "is_registration_complete"
+    private const val KEY_PROTECTION_ENABLED = "protection_enabled"
     private const val KEY_IS_FROZEN = "is_frozen"
-    private const val KEY_IS_ACTIVE_MODE = "is_active_mode"
     private const val KEY_ALLOWED_PACKAGES = "emergency_allowed_packages"
 
     @Volatile
     private var loaded: Boolean = false
 
     @Volatile
+    var isRegistrationComplete: Boolean = false
+
+    @Volatile
+    var protectionEnabled: Boolean = false
+
+    @Volatile
     var isFrozen: Boolean = false
 
     @Volatile
-    var isActiveMode: Boolean = true
+    private var allowedPackages: Set<String> = emptySet()
 
     @Volatile
-    private var allowedPackages: Set<String> = setOf("com.aegisflow.security")
+    private var cachedLauncherPkg: String? = null
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
@@ -133,55 +133,82 @@ object AppFreezeGuardState {
                 PREFS_NAME,
                 Context.MODE_PRIVATE
             )
+            isRegistrationComplete = prefs.getBoolean(KEY_REG_COMPLETE, false)
+            protectionEnabled = prefs.getBoolean(KEY_PROTECTION_ENABLED, false)
             isFrozen = prefs.getBoolean(KEY_IS_FROZEN, false)
-            isActiveMode = prefs.getBoolean(KEY_IS_ACTIVE_MODE, true)
             val saved = prefs.getStringSet(KEY_ALLOWED_PACKAGES, null)
-            allowedPackages = if (saved != null && saved.isNotEmpty()) {
-                saved.toSet() + "com.aegisflow.security"
-            } else {
-                setOf("com.aegisflow.security")
-            }
+            allowedPackages = saved?.toSet() ?: emptySet()
             loaded = true
         }
     }
 
+    /** True ONLY when setup is complete, protection is ON, AND phone is frozen. */
+    fun shouldBlockApps(): Boolean {
+        return isRegistrationComplete && protectionEnabled && isFrozen
+    }
+
     fun update(
-        context: Context? = null,
+        context: Context,
+        registrationComplete: Boolean,
         frozen: Boolean,
         activeMode: Boolean,
         allowed: List<String>?
     ) {
-        isFrozen = frozen
-        isActiveMode = activeMode
+        isRegistrationComplete = registrationComplete
+        protectionEnabled = activeMode
+        // Never allow frozen=true while registration is incomplete.
+        isFrozen = if (registrationComplete) frozen else false
         if (allowed != null) {
-            allowedPackages = allowed.toSet() + "com.aegisflow.security"
+            allowedPackages = allowed.toSet()
         }
-        if (context != null) {
-            val prefs = context.applicationContext.getSharedPreferences(
-                PREFS_NAME,
-                Context.MODE_PRIVATE
-            )
-            prefs.edit()
-                .putBoolean(KEY_IS_FROZEN, isFrozen)
-                .putBoolean(KEY_IS_ACTIVE_MODE, isActiveMode)
-                .putStringSet(KEY_ALLOWED_PACKAGES, allowedPackages)
-                .apply()
-            loaded = true
-        }
-        if (!isFrozen) {
+
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
+        prefs.edit()
+            .putBoolean(KEY_REG_COMPLETE, isRegistrationComplete)
+            .putBoolean(KEY_PROTECTION_ENABLED, protectionEnabled)
+            .putBoolean(KEY_IS_FROZEN, isFrozen)
+            .putStringSet(KEY_ALLOWED_PACKAGES, allowedPackages)
+            .commit()
+        loaded = true
+
+        if (!shouldBlockApps()) {
             AppFreezeOverlayManager.hide()
         }
     }
 
-    fun isPackageAllowed(pkg: String): Boolean {
-        return pkg.startsWith("com.aegisflow.") || allowedPackages.contains(pkg)
+    fun isAlwaysAllowed(context: Context, pkg: String): Boolean {
+        if (pkg == context.packageName || pkg.startsWith("com.aegisflow.")) return true
+        if (pkg == "com.android.systemui") return true
+        if (allowedPackages.contains(pkg)) return true
+        val launcher = getDefaultHomeLauncher(context)
+        if (launcher != null && pkg == launcher) return true
+        return false
+    }
+
+    private fun getDefaultHomeLauncher(context: Context): String? {
+        cachedLauncherPkg?.let { return it }
+        return try {
+            val intent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+            }
+            val resolveInfo = context.packageManager.resolveActivity(
+                intent,
+                PackageManager.MATCH_DEFAULT_ONLY
+            )
+            val pkg = resolveInfo?.activityInfo?.packageName
+            if (!pkg.isNullOrBlank()) {
+                cachedLauncherPkg = pkg
+            }
+            pkg
+        } catch (_: Throwable) {
+            null
+        }
     }
 }
 
-/**
- * Lightweight in-process bus delivering strictly numeric timing maps to Flutter's
- * EventChannel without disk persistence.
- */
 object TouchEventBus {
     @Volatile
     private var listener: ((Map<String, Any>) -> Unit)? = null

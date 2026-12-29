@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -20,21 +21,17 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Un-dismissible system overlay (`TYPE_APPLICATION_OVERLAY`) that blocks
- * access to EVERY non-whitelisted app while AegisFlow is in FROZEN state.
- *
- * - Draws cleanly on the main looper using Android's WindowManager.
- * - Swallows the hardware Back key so unauthorized users cannot dismiss it.
- * - Provides a single "Unlock with AegisFlow" button that launches MainActivity
- *   to complete Step 1 (Secret PIN) -> Step 2 (Fingerprint / Face).
- * - Immediately removed when `AppFreezeGuardState.isFrozen` becomes false,
- *   or when the user is already inside AegisFlow / a whitelisted Emergency App.
+ * Full-screen, un-dismissible system overlay (`TYPE_APPLICATION_OVERLAY`)
+ * blocking EVERY non-whitelisted app while:
+ *   isRegistrationComplete == true && protectionEnabled == true && isFrozen == true
  */
 object AppFreezeOverlayManager {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var overlayView: View? = null
     private var windowManager: WindowManager? = null
+    @Volatile
+    private var suppressUntilMs: Long = 0L
 
     fun canDrawOverlay(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -47,6 +44,13 @@ object AppFreezeOverlayManager {
     fun show(context: Context, blockedPackage: String? = null) {
         val appContext = context.applicationContext
         mainHandler.post {
+            if (!AppFreezeGuardState.shouldBlockApps()) {
+                hideInternal()
+                return@post
+            }
+            if (SystemClock.elapsedRealtime() < suppressUntilMs) {
+                return@post
+            }
             if (!canDrawOverlay(appContext)) return@post
             if (overlayView != null) return@post
 
@@ -61,21 +65,23 @@ object AppFreezeOverlayManager {
                 WindowManager.LayoutParams.TYPE_PHONE
             }
 
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 overlayType,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-                PixelFormat.TRANSLUCENT
+                flags,
+                PixelFormat.OPAQUE
             ).apply {
                 gravity = Gravity.CENTER
             }
 
             val container = object : LinearLayout(appContext) {
                 override fun dispatchKeyEvent(event: KeyEvent?): Boolean {
-                    // Block Back / Escape keys so overlay cannot be dismissed.
                     if (event?.keyCode == KeyEvent.KEYCODE_BACK ||
                         event?.keyCode == KeyEvent.KEYCODE_ESCAPE
                     ) {
@@ -86,7 +92,12 @@ object AppFreezeOverlayManager {
             }.apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(appContext, 28), dp(appContext, 40), dp(appContext, 28), dp(appContext, 40))
+                setPadding(
+                    dp(appContext, 28),
+                    dp(appContext, 40),
+                    dp(appContext, 28),
+                    dp(appContext, 40)
+                )
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
                     intArrayOf(
@@ -97,6 +108,7 @@ object AppFreezeOverlayManager {
                 )
                 isFocusable = true
                 isFocusableInTouchMode = true
+                isClickable = true
                 requestFocus()
             }
 
@@ -106,7 +118,12 @@ object AppFreezeOverlayManager {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                setPadding(dp(appContext, 16), dp(appContext, 8), dp(appContext, 16), dp(appContext, 8))
+                setPadding(
+                    dp(appContext, 16),
+                    dp(appContext, 8),
+                    dp(appContext, 16),
+                    dp(appContext, 8)
+                )
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#33FFFFFF"))
                     cornerRadius = dp(appContext, 999).toFloat()
@@ -124,9 +141,9 @@ object AppFreezeOverlayManager {
 
             val subtitle = TextView(appContext).apply {
                 text = if (!blockedPackage.isNullOrBlank()) {
-                    "This app is locked right now.\nUnlock AegisFlow with your Secret PIN and Fingerprint to continue."
+                    "This app is locked right now.\nUnlock with your Secret PIN and Fingerprint inside AegisFlow."
                 } else {
-                    "Your phone is frozen to protect your data.\nUnlock AegisFlow with your Secret PIN and Fingerprint."
+                    "Your phone is frozen for safety.\nUnlock with your Secret PIN and Fingerprint inside AegisFlow."
                 }
                 setTextColor(Color.parseColor("#E2E8F0"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -136,19 +153,25 @@ object AppFreezeOverlayManager {
             }
 
             val unlockButton = Button(appContext).apply {
-                text = "Unlock with AegisFlow"
+                text = "Unlock in AegisFlow"
                 setTextColor(Color.parseColor("#0F172A"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 typeface = Typeface.DEFAULT_BOLD
                 isAllCaps = false
-                setPadding(dp(appContext, 28), dp(appContext, 14), dp(appContext, 28), dp(appContext, 14))
+                setPadding(
+                    dp(appContext, 28),
+                    dp(appContext, 14),
+                    dp(appContext, 28),
+                    dp(appContext, 14)
+                )
                 background = GradientDrawable().apply {
                     setColor(Color.WHITE)
                     cornerRadius = dp(appContext, 14).toFloat()
                 }
                 setOnClickListener {
+                    suppressUntilMs = SystemClock.elapsedRealtime() + 1500L
                     launchAegisLockScreen(appContext)
-                    hide()
+                    hideInternal()
                 }
             }
 
@@ -173,19 +196,21 @@ object AppFreezeOverlayManager {
     }
 
     fun hide() {
-        mainHandler.post {
-            val view = overlayView ?: return@post
+        mainHandler.post { hideInternal() }
+    }
+
+    private fun hideInternal() {
+        val view = overlayView ?: return
+        try {
+            windowManager?.removeView(view)
+        } catch (_: Throwable) {
             try {
                 windowManager?.removeViewImmediate(view)
             } catch (_: Throwable) {
-                try {
-                    windowManager?.removeView(view)
-                } catch (_: Throwable) {
-                    // Already detached.
-                }
-            } finally {
-                overlayView = null
+                // Already detached.
             }
+        } finally {
+            overlayView = null
         }
     }
 
@@ -194,15 +219,14 @@ object AppFreezeOverlayManager {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
             )
             putExtra(AegisFlowAccessibilityService.EXTRA_FORCE_LOCK_SCREEN, true)
         }
         try {
             context.startActivity(lockIntent)
         } catch (_: Throwable) {
-            // Safe ignore if system blocks background launch momentarily.
+            // Safe ignore if temporarily suppressed by OS.
         }
     }
 

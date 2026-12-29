@@ -9,8 +9,39 @@ import '../widgets/security_widgets.dart';
 import '../widgets/trust_gauge_widget.dart';
 
 /// Step 7 — Active Security Dashboard (upgraded Play Store-ready cybersecurity UI).
-class ActiveDashboardScreen extends ConsumerWidget {
+class ActiveDashboardScreen extends ConsumerStatefulWidget {
   const ActiveDashboardScreen({super.key});
+
+  @override
+  ConsumerState<ActiveDashboardScreen> createState() =>
+      _ActiveDashboardScreenState();
+}
+
+class _ActiveDashboardScreenState extends ConsumerState<ActiveDashboardScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(aegisProvider.notifier).refreshPermissions();
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      ref.read(aegisProvider.notifier).refreshPermissions();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   void _openSimulator(BuildContext context) {
     showModalBottomSheet<void>(
@@ -24,7 +55,7 @@ class ActiveDashboardScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(aegisProvider);
     final controller = ref.read(aegisProvider.notifier);
     final snapshot = state.latestSnapshot;
@@ -176,6 +207,20 @@ class ActiveDashboardScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+
+              // Required Android App-Blocking Permissions Banner
+              if (!state.usageAccessGranted || !state.overlayGranted) ...[
+                _MissingPermissionsBanner(
+                  usageGranted: state.usageAccessGranted,
+                  overlayGranted: state.overlayGranted,
+                  onOpenUsage: () =>
+                      controller.openPermissionSettings('usageAccess'),
+                  onOpenOverlay: () =>
+                      controller.openPermissionSettings('overlay'),
+                  onRefresh: controller.refreshPermissions,
+                ),
+                const SizedBox(height: 12),
+              ],
 
               // Live Grace-Period Countdown Banner
               if (snapshot.graceTimerActive &&
@@ -494,6 +539,142 @@ class ActiveDashboardScreen extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _MissingPermissionsBanner extends StatelessWidget {
+  const _MissingPermissionsBanner({
+    required this.usageGranted,
+    required this.overlayGranted,
+    required this.onOpenUsage,
+    required this.onOpenOverlay,
+    required this.onRefresh,
+  });
+
+  final bool usageGranted;
+  final bool overlayGranted;
+  final VoidCallback onOpenUsage;
+  final VoidCallback onOpenOverlay;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.warningAmber.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: AppColors.warningAmber.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: AppColors.warningAmber,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Turn on permissions to block apps',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Check again',
+                onPressed: onRefresh,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'AegisFlow needs these two Android permissions to block other apps when your phone is frozen.',
+            style: TextStyle(fontSize: 12, height: 1.35),
+          ),
+          const SizedBox(height: 10),
+          _PermissionActionRow(
+            label: 'Usage Access',
+            granted: usageGranted,
+            onTap: onOpenUsage,
+          ),
+          const SizedBox(height: 8),
+          _PermissionActionRow(
+            label: 'Display Over Other Apps',
+            granted: overlayGranted,
+            onTap: onOpenOverlay,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PermissionActionRow extends StatelessWidget {
+  const _PermissionActionRow({
+    required this.label,
+    required this.granted,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool granted;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeColor =
+        granted ? AppColors.safeEmerald : AppColors.criticalRed;
+    return Row(
+      children: [
+        Icon(
+          granted ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+          size: 16,
+          color: badgeColor,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+        ),
+        if (granted)
+          const Text(
+            'Granted',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppColors.safeEmerald,
+            ),
+          )
+        else
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.deepNavy,
+              foregroundColor: Colors.white,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              minimumSize: const Size(0, 30),
+            ),
+            onPressed: onTap,
+            child: const Text(
+              'Allow',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+            ),
+          ),
+      ],
     );
   }
 }

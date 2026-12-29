@@ -23,11 +23,10 @@ import kotlin.math.sqrt
 
 /**
  * Persistent foreground service combining:
- * 1. Low-power tri-axial accelerometer & gyroscope sampling (25-50 Hz).
- * 2. 500ms `UsageStatsManager` foreground-app watcher enforcing the
- *    system-wide Emergency Freeze overlay on every non-whitelisted app.
- *
- * Strictly offline with zero INTERNET, GPS, or text access.
+ * 1. Low-power accelerometer & gyroscope sampling (25-50 Hz).
+ * 2. 350ms `UsageStatsManager.queryEvents()` watcher (last 3 seconds) that
+ *    blocks every non-whitelisted app when:
+ *      isRegistrationComplete && protectionEnabled && isFrozen
  */
 class AegisFlowSensorService : Service(), SensorEventListener {
 
@@ -60,7 +59,6 @@ class AegisFlowSensorService : Service(), SensorEventListener {
         startForeground(NOTIFICATION_ID, buildNotification())
         registerSensors(samplingHz)
 
-        // Restart 500ms UsageStats foreground app watcher cleanly.
         watcherHandler.removeCallbacks(foregroundWatcherRunnable)
         watcherHandler.post(foregroundWatcherRunnable)
 
@@ -70,7 +68,9 @@ class AegisFlowSensorService : Service(), SensorEventListener {
     private fun checkForegroundAppAndBlockIfFrozen() {
         AppFreezeGuardState.ensureLoaded(this)
 
-        if (!AppFreezeGuardState.isActiveMode || !AppFreezeGuardState.isFrozen) {
+        // Strictly gated: NEVER block during registration or when unfrozen.
+        if (!AppFreezeGuardState.shouldBlockApps()) {
+            lastForegroundPkg = null
             AppFreezeOverlayManager.hide()
             return
         }
@@ -78,21 +78,17 @@ class AegisFlowSensorService : Service(), SensorEventListener {
         val currentPkg = detectForegroundPackage() ?: lastForegroundPkg ?: return
         lastForegroundPkg = currentPkg
 
-        // Always allow AegisFlow itself and user-whitelisted Emergency Apps.
-        if (currentPkg.startsWith("com.aegisflow.") ||
-            AppFreezeGuardState.isPackageAllowed(currentPkg) ||
-            currentPkg == "com.android.systemui"
-        ) {
+        // Always allow AegisFlow, whitelisted Emergency Apps, Home Launcher & System UI.
+        if (AppFreezeGuardState.isAlwaysAllowed(this, currentPkg)) {
             AppFreezeOverlayManager.hide()
             return
         }
 
-        // Non-whitelisted app while frozen -> show un-dismissible system overlay!
+        // Blocked user app detected in foreground -> cover screen immediately.
         if (AppFreezeOverlayManager.canDrawOverlay(this)) {
             AppFreezeOverlayManager.show(this, currentPkg)
         }
 
-        // Also bring AegisFlow lock screen forward cleanly (debounced).
         val nowMs = SystemClock.elapsedRealtime()
         if (nowMs - lastLockLaunchMs >= 1500L) {
             lastLockLaunchMs = nowMs
@@ -100,14 +96,27 @@ class AegisFlowSensorService : Service(), SensorEventListener {
         }
     }
 
+    /**
+     * Uses `UsageStatsManager.queryEvents()` over the last 3 seconds looking
+     * for the latest `ACTIVITY_RESUMED` / `MOVE_TO_FOREGROUND` event.
+     * Falls back to a 60s lookback only if no foreground app is cached yet.
+     */
     private fun detectForegroundPackage(): String? {
+        return queryLatestForegroundEvent(EVENT_LOOKBACK_MS)
+            ?: if (lastForegroundPkg == null) {
+                queryLatestForegroundEvent(FALLBACK_LOOKBACK_MS)
+            } else {
+                null
+            }
+    }
+
+    private fun queryLatestForegroundEvent(lookbackMs: Long): String? {
         return try {
             val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
                 ?: return null
             val endTime = System.currentTimeMillis()
-            val beginTime = endTime - 10_000L
+            val beginTime = endTime - lookbackMs
 
-            // Prefer UsageEvents (accurate on Android 10+).
             val events = usm.queryEvents(beginTime, endTime)
             val event = UsageEvents.Event()
             var latestPkg: String? = null
@@ -126,15 +135,7 @@ class AegisFlowSensorService : Service(), SensorEventListener {
                     latestPkg = event.packageName
                 }
             }
-            if (!latestPkg.isNullOrBlank()) return latestPkg
-
-            // Fallback to recent UsageStats snapshot.
-            val stats = usm.queryUsageStats(
-                UsageStatsManager.INTERVAL_DAILY,
-                endTime - 60_000L,
-                endTime
-            )
-            stats?.maxByOrNull { it.lastTimeUsed }?.packageName
+            latestPkg
         } catch (_: Throwable) {
             null
         }
@@ -221,7 +222,9 @@ class AegisFlowSensorService : Service(), SensorEventListener {
         const val CHANNEL_ID = "aegisflow_monitor_channel"
         const val NOTIFICATION_ID = 4401
         const val EXTRA_SAMPLING_HZ = "samplingHz"
-        const val POLL_INTERVAL_MS = 500L
+        const val POLL_INTERVAL_MS = 350L
+        const val EVENT_LOOKBACK_MS = 3_000L
+        const val FALLBACK_LOOKBACK_MS = 60_000L
     }
 }
 

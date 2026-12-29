@@ -17,6 +17,7 @@ import '../../domain/entities/security_models.dart';
 class AegisState {
   const AegisState({
     required this.initialized,
+    required this.isRegistrationComplete,
     required this.userProfile,
     required this.isLoggedIn,
     required this.hasOwnerPin,
@@ -63,6 +64,7 @@ class AegisState {
   });
 
   final bool initialized;
+  final bool isRegistrationComplete;
   final UserProfile? userProfile;
   final bool isLoggedIn;
   final bool hasOwnerPin;
@@ -135,6 +137,7 @@ class AegisState {
 
   AegisState copyWith({
     bool? initialized,
+    bool? isRegistrationComplete,
     UserProfile? userProfile,
     bool? isLoggedIn,
     bool? hasOwnerPin,
@@ -181,6 +184,8 @@ class AegisState {
   }) =>
       AegisState(
         initialized: initialized ?? this.initialized,
+        isRegistrationComplete:
+            isRegistrationComplete ?? this.isRegistrationComplete,
         userProfile: userProfile ?? this.userProfile,
         isLoggedIn: isLoggedIn ?? this.isLoggedIn,
         hasOwnerPin: hasOwnerPin ?? this.hasOwnerPin,
@@ -298,6 +303,7 @@ class AegisController extends StateNotifier<AegisState> {
 
     return AegisState(
       initialized: false,
+      isRegistrationComplete: false,
       userProfile: null,
       isLoggedIn: false,
       hasOwnerPin: false,
@@ -446,11 +452,13 @@ class AegisController extends StateNotifier<AegisState> {
     final savedProfile = await vault.loadUserProfile();
     final savedContacts = await vault.loadTrustedContacts();
     final hasPin = await vault.hasOwnerPin();
+    final savedRegComplete = await vault.isRegistrationComplete();
     final integrity = await antiTamper.evaluate();
     final perms = await bridge.checkPermissionStatuses();
 
     state = state.copyWith(
       initialized: true,
+      isRegistrationComplete: savedRegComplete,
       userProfile: savedProfile,
       isLoggedIn: savedProfile != null,
       hasOwnerPin: hasPin,
@@ -474,14 +482,20 @@ class AegisController extends StateNotifier<AegisState> {
     unawaited(_syncNativeFreezeGuard());
     _bindNativeStreams();
     _startPipelineLoop();
-    // Start active freeze countdown timer on startup if protection is ON.
-    startOrRestartFreezeTimer();
+    // Start active freeze countdown timer ONLY after registration & setup complete.
+    if (savedRegComplete &&
+        state.securityMode == SecurityMode.active &&
+        state.realTimeMonitoring) {
+      startOrRestartFreezeTimer();
+    }
   }
 
   Future<void> _syncNativeFreezeGuard() async {
+    final regComplete = state.isRegistrationComplete;
     await bridge.syncFreezeGuardState(
-      isFrozen: state.emergencyLocked,
-      isActiveMode: state.securityMode == SecurityMode.active,
+      isRegistrationComplete: regComplete,
+      isFrozen: regComplete && state.emergencyLocked,
+      isActiveMode: regComplete && state.securityMode == SecurityMode.active,
       allowedPackages: state.resolvedAllowedPackages,
     );
   }
@@ -528,7 +542,9 @@ class AegisController extends StateNotifier<AegisState> {
     _pipelineTimer = Timer.periodic(
       const Duration(milliseconds: 1400),
       (_) {
-        if (state.realTimeMonitoring && !state.emergencyLocked) {
+        if (state.isRegistrationComplete &&
+            state.realTimeMonitoring &&
+            !state.emergencyLocked) {
           unawaited(runImmediatePulse());
         }
       },
@@ -552,7 +568,8 @@ class AegisController extends StateNotifier<AegisState> {
     _freezeCountdownTimer?.cancel();
     _freezeCountdownTimer = null;
 
-    final canRun = state.securityMode == SecurityMode.active &&
+    final canRun = state.isRegistrationComplete &&
+        state.securityMode == SecurityMode.active &&
         state.realTimeMonitoring &&
         !state.emergencyLocked &&
         !state.guestSession.isActive;
@@ -577,7 +594,8 @@ class AegisController extends StateNotifier<AegisState> {
         return;
       }
 
-      final stillActive = state.securityMode == SecurityMode.active &&
+      final stillActive = state.isRegistrationComplete &&
+          state.securityMode == SecurityMode.active &&
           state.realTimeMonitoring &&
           !state.emergencyLocked &&
           !state.guestSession.isActive;
@@ -609,7 +627,12 @@ class AegisController extends StateNotifier<AegisState> {
   }
 
   /// Single authoritative transition into FROZEN state (`STEP_1_PIN`).
+  /// Strictly ignored while registration/setup is incomplete.
   Future<void> _engageFreezeLock({required String reason}) async {
+    if (!state.isRegistrationComplete) {
+      cancelFreezeTimer();
+      return;
+    }
     _freezeCountdownTimer?.cancel();
     _freezeCountdownTimer = null;
 
@@ -665,7 +688,8 @@ class AegisController extends StateNotifier<AegisState> {
       ),
     );
 
-    final shouldLock = snapshot.tier == TrustTier.critical &&
+    final shouldLock = state.isRegistrationComplete &&
+        snapshot.tier == TrustTier.critical &&
         state.securityMode == SecurityMode.active &&
         !state.guestSession.isActive;
 
@@ -971,9 +995,38 @@ class AegisController extends StateNotifier<AegisState> {
     }
     final valid = await vault.verifyAccountPassword(password);
     if (valid) {
-      state = state.copyWith(userProfile: saved, isLoggedIn: true);
+      final regComplete = await vault.isRegistrationComplete();
+      state = state.copyWith(
+        userProfile: saved,
+        isLoggedIn: true,
+        isRegistrationComplete: regComplete,
+      );
+      await _syncNativeFreezeGuard();
+      if (regComplete &&
+          state.securityMode == SecurityMode.active &&
+          state.realTimeMonitoring) {
+        startOrRestartFreezeTimer();
+      }
     }
     return valid;
+  }
+
+  /// Marks onboarding/registration complete and arms protection only now.
+  Future<void> completeRegistration({bool enableActiveMode = true}) async {
+    await vault.setRegistrationComplete(true);
+    state = state.copyWith(
+      isRegistrationComplete: true,
+      securityMode: enableActiveMode ? SecurityMode.active : state.securityMode,
+    );
+    await _syncNativeFreezeGuard();
+    await refreshPermissions();
+    if (state.securityMode == SecurityMode.active && state.realTimeMonitoring) {
+      startOrRestartFreezeTimer();
+      _pushLog('Setup complete — Active Shield armed');
+    } else {
+      cancelFreezeTimer();
+      _pushLog('Setup complete — Learning Mode active');
+    }
   }
 
   void setPermissions({
@@ -1044,9 +1097,12 @@ class AegisController extends StateNotifier<AegisState> {
   void setSecurityMode(SecurityMode mode) {
     state = state.copyWith(securityMode: mode);
     unawaited(_syncNativeFreezeGuard());
-    if (mode == SecurityMode.active) {
+    if (mode == SecurityMode.active && state.isRegistrationComplete) {
       startOrRestartFreezeTimer();
       _pushLog('Active Security Mode ON — freeze timer active');
+    } else if (mode == SecurityMode.active) {
+      cancelFreezeTimer();
+      _pushLog('Active Security Mode selected — will start after setup');
     } else {
       cancelFreezeTimer();
       _pushLog('Learning Mode ON — auto-freeze paused');
@@ -1055,12 +1111,15 @@ class AegisController extends StateNotifier<AegisState> {
 
   void toggleRealTimeMonitoring(bool enabled) {
     state = state.copyWith(realTimeMonitoring: enabled);
-    if (enabled) {
+    if (enabled && state.isRegistrationComplete) {
       unawaited(bridge.startForegroundMonitor(
         samplingHz: state.latestSnapshot.samplingHz,
       ));
       startOrRestartFreezeTimer();
       _pushLog('Protection turned ON');
+    } else if (enabled) {
+      cancelFreezeTimer();
+      _pushLog('Monitoring ready — will start after setup');
     } else {
       unawaited(bridge.stopForegroundMonitor());
       cancelFreezeTimer();

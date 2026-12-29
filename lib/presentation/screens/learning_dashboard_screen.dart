@@ -192,7 +192,15 @@ class LearningDashboardScreen extends ConsumerWidget {
               const GlobalSecurityModeCard(),
               const SizedBox(height: 18),
               ElevatedButton(
-                onPressed: () => context.go('/dashboard'),
+                onPressed: () async {
+                  await ref.read(aegisProvider.notifier).completeRegistration(
+                        enableActiveMode:
+                            state.securityMode == SecurityMode.active,
+                      );
+                  if (context.mounted) {
+                    context.go('/dashboard');
+                  }
+                },
                 child: const Text('Go to Active Security Dashboard'),
               ),
               const SizedBox(height: 8),

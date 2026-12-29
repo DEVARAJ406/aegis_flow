@@ -147,7 +147,14 @@ class LearningSetupScreen extends ConsumerWidget {
               const SizedBox(height: 10),
               Center(
                 child: TextButton(
-                  onPressed: () => context.go('/dashboard'),
+                  onPressed: () async {
+                    await controller.completeRegistration(
+                      enableActiveMode: true,
+                    );
+                    if (context.mounted) {
+                      context.go('/dashboard');
+                    }
+                  },
                   child: const Text('Skip for now'),
                 ),
               ),

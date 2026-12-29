@@ -196,6 +196,18 @@ class SecureVaultDatasource {
     };
   }
 
+  Future<void> setRegistrationComplete(bool complete) async {
+    await _write(
+      AppConstants.keyRegistrationComplete,
+      complete ? 'true' : 'false',
+    );
+  }
+
+  Future<bool> isRegistrationComplete() async {
+    final raw = await _read(AppConstants.keyRegistrationComplete);
+    return raw == 'true';
+  }
+
   Future<void> wipeAll() async {
     _memoryFallback.clear();
     try {
